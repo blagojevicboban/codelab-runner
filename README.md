@@ -109,7 +109,7 @@ Jobe does (and `time`, below). Optional `cputime` (seconds, at most `CODELAB_CPU
 Java, C# and JavaScript the size of the heap, since 0.16.0) are the limits of a question. It is called by Moodle's server (tiny_codelab `runner_client`), not by browsers: the request carries
 `X-CodeLab-Site`, `X-CodeLab-Time`, `X-CodeLab-Nonce` and `X-CodeLab-Signature` = base64url(HMAC-SHA256(secret, time +
 "\n" + nonce + "\n" + body)), valid for 60 seconds and taken once (the nonce). Requests without a nonce (tiny_codelab older
-than 1.12) are signed as time + "\n" + body; `CODELAB_REQUIRE_NONCE=1` refuses them. qtype_codelab grades SQL questions
+than 1.12) are signed as time + "\n" + body; since 0.28 `POST /run` refuses them unless `CODELAB_REQUIRE_NONCE=0`. qtype_codelab grades SQL questions
 with it; SQL output is then only the result tables (`--table`). Runs for grading have their own places
 (`CODELAB_BATCH_MAX`), so a regrade does not take the sessions of the students. When they are all taken, a run waits
 for a place (`CODELAB_BATCH_WAIT`); the places go to the site with the fewest runs going on, so a regrade of hundreds
@@ -221,7 +221,7 @@ whether the server answers.
 - The students' programs run as the server's user, so everything that user can read, a program can read too, except
   what the sandbox leaves out: only `/usr`, `/etc` and the program's own folder are mounted, read-only. Keep
   `/etc/codelab-runner.env` readable by root only (systemd reads it); the sandbox also covers it with an empty file
-  (`CODELAB_HIDE`, list of files, default `/etc/codelab-runner.env`). Put no other secrets readable by the user in `/etc`.
+  (`CODELAB_HIDE`, list of files, default `/etc/codelab-runner.env` and `/etc/codelab-cloud.env`). Put no other secrets readable by the user in `/etc`.
 - No capabilities, no network, `/tmp` of 64 MB (`CODELAB_TMP_MB`), prlimit limits per program, and limits for the whole
   service in the systemd unit (`TasksMax`, `MemoryMax`, `NoNewPrivileges`). Needs bubblewrap 0.9 or newer.
 - Updates only from **signed release tags** (below), so that a stolen GitHub login or token cannot run code on the server.
@@ -257,11 +257,12 @@ git config gpg.format ssh && git config gpg.ssh.allowedSignersFile ~/.config/git
 |---|---|---|
 | `CODELAB_SECRET` | – | shared secret, at least 16 characters (this or `CODELAB_SECRETS` is required) |
 | `CODELAB_SECRETS` | – | `site:secret` pairs, comma separated: sites with a secret of their own |
-| `CODELAB_REQUIRE_NONCE` | 0 | 1: refuse runs for grading without a nonce (all sites on tiny_codelab 1.12 or newer) |
+| `CODELAB_REQUIRE_NONCE` | 1 for runs | 0: accept runs for grading without a nonce (sites older than tiny_codelab 1.12); 1 also for `/health` |
 | `CODELAB_PORT`, `CODELAB_HOST` | 8090, 127.0.0.1 | where the server listens |
 | `CODELAB_ORIGINS` | any | allowed `Origin` headers, comma separated, e.g. `https://moodle.example.org` |
 | `CODELAB_MAX_SESSIONS` | 30 | programs running at once on the server |
 | `CODELAB_USER_SESSIONS` | 2 | programs running at once for one user |
+| `CODELAB_SITE_SESSIONS` | 0 | programs running at once for one site (0: no limit), so one site cannot fill `CODELAB_MAX_SESSIONS` |
 | `CODELAB_BATCH_MAX` | 10 | runs for grading (`POST /run`) at once, beside the sessions |
 | `CODELAB_BATCH_WAIT` | 30 | seconds a run for grading waits for a place before it is answered `busy` (0: no waiting) |
 | `CODELAB_BATCH_SITE_MAX` | `CODELAB_BATCH_MAX` | places of one site, so that a regrade on one site leaves places for the others |
@@ -275,7 +276,7 @@ git config gpg.format ssh && git config gpg.ssh.allowedSignersFile ~/.config/git
 | `CODELAB_TMP_MB` | 64 | size of the program's `/tmp` (memory) |
 | `CODELAB_CACHE_MB` | 200 | cache of compiled programs (the same example run by many students is compiled once); 0 turns it off |
 | `CODELAB_CACHE` | `codelab-cache` in `CODELAB_TMP` | folder of the cache (outside the sandbox; oldest entries go first) |
-| `CODELAB_HIDE` | `/etc/codelab-runner.env` | files a program sees empty, comma separated |
+| `CODELAB_HIDE` | `/etc/codelab-runner.env,/etc/codelab-cloud.env` | files a program sees empty, comma separated |
 | `CODELAB_DEPLOY_ON`, `CODELAB_DEPLOY_VERIFY` | tag, 1 | what the webhook deploys (see above) |
 | `CODELAB_ROSLYN` | `roslyn/publish/CodeLab.Roslyn.dll` | the C# analyzer, or `off` |
 | `CODELAB_DOTNET`, `DOTNET_ROOT` | `dotnet` | the .NET 8 runtime that runs the analyzer |
