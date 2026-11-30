@@ -85,6 +85,12 @@ test('a signed run with a nonce is accepted once', () => {
         false);
 });
 
+test('a request without a nonce is refused when the caller requires one', () => {
+    const secrets = new Secrets(COMMON);
+    assert.equal(signedRequest(secrets, headers(COMMON, 'x'), 'x', null, NOW, true), false);
+    assert.equal(signedRequest(secrets, headers(COMMON, 'x'), 'x', null, NOW, false), true);
+});
+
 test('old requests without a nonce, unless CODELAB_REQUIRE_NONCE', () => {
     const secrets = new Secrets(COMMON);
     assert.equal(signedRequest(secrets, headers(COMMON, 'x'), 'x', null, NOW), true);

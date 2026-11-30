@@ -12,7 +12,7 @@
  *
  * Environment: CODELAB_PORT (8090), CODELAB_HOST (127.0.0.1, put a TLS proxy in front), CODELAB_SECRET,
  * CODELAB_SECRETS (site:secret pairs, see lib/token.js), CODELAB_ORIGINS (allowed Origin headers, comma separated; empty
- * allows any), CODELAB_MAX_SESSIONS (30), CODELAB_USER_SESSIONS (2), CODELAB_BATCH_MAX (10 runs for grading at a time,
+ * allows any), CODELAB_MAX_SESSIONS (30), CODELAB_USER_SESSIONS (2), CODELAB_SITE_SESSIONS (0: no limit), CODELAB_BATCH_MAX (10 runs for grading at a time,
  * beside the sessions), CODELAB_CPU_SECONDS (10), CODELAB_WALL_SECONDS (300), CODELAB_MAX_OUTPUT (100000),
  * CODELAB_NPROC (0: off), CODELAB_TMP, CODELAB_REQUIRE_NONCE, CODELAB_DEPLOY_SECRET (GitHub webhook, POST /deploy),
  * CODELAB_BATCH_WAIT (30 s a run for grading waits for a place), CODELAB_BATCH_SITE_MAX (places of one site).
@@ -85,6 +85,8 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
     const originAllowed = allowOrigin ?? ((_site, origin) => !origins.length || origins.includes(origin));
     const maxSessions = Number(process.env.CODELAB_MAX_SESSIONS || 30);
     const userSessions = Number(process.env.CODELAB_USER_SESSIONS || 2);
+    // Sessions one site may hold at once (0: no limit), so that one customer cannot fill all the places.
+    const siteSessions = Number(process.env.CODELAB_SITE_SESSIONS || 0);
     const batchMax = Number(process.env.CODELAB_BATCH_MAX || 10);
     const queue = new BatchQueue({max: batchMax, siteMax: Number(process.env.CODELAB_BATCH_SITE_MAX || batchMax),
         waitMs: Number(process.env.CODELAB_BATCH_WAIT ?? 30) * 1000});
@@ -181,7 +183,7 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
             const compilers = Object.fromEntries(
                 [['gcc', all.c || ''], ['clang', all.clang || '']].filter(([, v]) => v)
             );
-            res.writeHead(200, {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'});
+            res.writeHead(200, {'Content-Type': 'application/json'});
             const analysis = Object.keys(analyzers).filter((lang) => analyzers[lang].available() && languages.includes(lang));
             // Languages with Step (C# only when the server has .NET and netcoredbg).
             const debug = languages.filter(debuggerAvailable);
@@ -233,7 +235,8 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                         stderr: `The program and its input are larger than ${RUN_BODY_MAX} bytes.`});
                 }
                 const body = Buffer.concat(chunks).toString('utf8');
-                if (!signedRequest(theSecrets, req.headers, body, runNonces)) {
+                // A run for grading needs a nonce (so that a captured request cannot be replayed) unless CODELAB_REQUIRE_NONCE=0.
+                if (!signedRequest(theSecrets, req.headers, body, runNonces, undefined, process.env.CODELAB_REQUIRE_NONCE !== '0')) {
                     return reply(401, {status: 'error', stderr: 'Unauthorized'});
                 }
                 const site = String(req.headers['x-codelab-site'] || '');
@@ -256,6 +259,14 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                 const release = await queue.acquire(site, gone.signal);
                 if (!release) {
                     return gone.signal.aborted ? undefined : reply(200, {status: 'busy', stdout: '', stderr: '', cmpinfo: ''});
+                }
+                // The quota is checked again: while the run waited for a place, others of the same site may have used it up.
+                if (authorize) {
+                    const again = authorize({type: 'batch', site, activeSiteSessions: siteOpen.get(site) || 0});
+                    if (!again.ok) {
+                        release();
+                        return reply(again.code || 200, {status: again.reason || 'quota', stdout: '', stderr: '', cmpinfo: ''});
+                    }
                 }
                 onRun?.({type: 'batch', site});
                 try {
@@ -304,7 +315,8 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
             return refuse(429, 'Too Many Requests');
         }
         const who = `${site}/${payload.u}`;
-        if (total >= maxSessions || (open.get(who) || 0) >= userSessions) {
+        if (total >= maxSessions || (open.get(who) || 0) >= userSessions ||
+            (siteSessions > 0 && (siteOpen.get(site) || 0) >= siteSessions)) {
             return refuse(429, 'Too Many Requests');
         }
         if (!auth.ok) {
@@ -376,6 +388,9 @@ if (isMain(import.meta.url, process.argv[1])) {
     const server = await startServer();
     const {address, port} = server.address();
     process.stdout.write(`CodeLab runner on ${address}:${port}\n`);
+    if (!(process.env.CODELAB_ORIGINS || '').trim() && !process.env.CODELAB_NO_ORIGIN_WARNING) {
+        process.stdout.write('Warning: CODELAB_ORIGINS is empty, sessions are accepted from any Origin.\n');
+    }
     // Step for C#: the debugger is fetched once when .NET is there and it is not (C# runs without Step meanwhile).
     ensureNetcoredbg((message) => process.stdout.write(`${message}\n`));
     // Step for Java: the debugger is built by javac now, so the first Step does not wait for it.
