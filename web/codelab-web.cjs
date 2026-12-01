@@ -13,7 +13,7 @@
  *         expect($('h1').textContent).toBe('Zdravo');
  *     });
  *
- * and it prints PASS or FAIL: <message>. The CSS and JS files of the question are in the working folder: a
+ * and it prints PASS, or FAIL: <message> on the standard error with exit code 1 (as a failed unit test). The CSS and JS files of the question are in the working folder: a
  * <link rel="stylesheet" href="style.css"> or <script src="app.js"> takes them, the ones not named are added at the end
  * (as in the Web Lab of tiny_codelab). Nothing is loaded from the network. Scripts run in the order of the page; an
  * error of a script or of an event handler fails the test with its file and line (app.js, line 4). jsdom has no layout:
@@ -286,11 +286,13 @@ const test = async(html, assertion) => {
     } catch (error) {
         result = 'FAIL: ' + (error instanceof AssertionFailed ? error.message : errorText(error));
     }
-    process.stdout.write(result + '\n', () => {
+    // As a unit test of qtype_codelab: PASS on the standard output, a failure on the standard error with exit code 1.
+    const passed = result === 'PASS';
+    (passed ? process.stdout : process.stderr).write(result + '\n', () => {
         try {
             dom?.window.close();
         } finally {
-            process.exit(0);
+            process.exit(passed ? 0 : 1);
         }
     });
 };

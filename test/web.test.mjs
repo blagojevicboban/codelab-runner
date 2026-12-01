@@ -88,25 +88,26 @@ test('events: click, type and submit run the handlers of app.js', {skip}, async(
 
 test('a failed assertion says what was expected', {skip}, async() => {
     const r = await grade(PAGE, "click('#add');\nexpect(text('#count')).toBe('5');", FILES);
-    assert.equal(r.status, 'ok');
-    assert.equal(r.stdout, 'FAIL: expected "1" to be "5"\n');
+    assert.equal(r.status, 'runtime', 'a failure is a failed run, as a unit test');
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, 'FAIL: expected "1" to be "5"\n');
     const missing = await grade(PAGE, "click('#remove');", FILES);
-    assert.equal(missing.stdout, 'FAIL: there is no element #remove\n');
+    assert.equal(missing.stderr, 'FAIL: there is no element #remove\n');
     const not = await grade(PAGE, "expect($('h1')).not.toHaveClass('title');", FILES);
-    assert.match(not.stdout, /^FAIL: expected "?<h1>"? not to have the class "title"/);
+    assert.match(not.stderr, /^FAIL: expected "?<h1>"? not to have the class "title"/);
 });
 
 test('an error of app.js fails with its file and line, an inline script with the line of the page', {skip}, async() => {
     const bad = [{name: 'app.js', text: 'const a = 1;\n\nundefinedFunction();\n'}];
     const r = await grade(PAGE, "expect(1).toBe(1);", bad);
-    assert.equal(r.stdout, 'FAIL: app.js, line 3: ReferenceError: undefinedFunction is not defined\n');
+    assert.equal(r.stderr, 'FAIL: app.js, line 3: ReferenceError: undefinedFunction is not defined\n');
     const inline = '<html><body>\n<p id="x"></p>\n<script>\nlet y = 2;\nnope.call();\n</script></body></html>';
     const r2 = await grade(inline, "expect(1).toBe(1);");
-    assert.equal(r2.stdout, 'FAIL: index.html, line 5: ReferenceError: nope is not defined\n');
+    assert.equal(r2.stderr, 'FAIL: index.html, line 5: ReferenceError: nope is not defined\n');
     // An error in a click handler.
     const handler = [{name: 'app.js', text: "document.body.addEventListener('click', () => {\n    missing.x = 1;\n});\n"}];
     const r3 = await grade('<html><body><button id="b">b</button></body></html>', "click('#b');", handler);
-    assert.equal(r3.stdout, 'FAIL: app.js, line 2: ReferenceError: missing is not defined\n');
+    assert.equal(r3.stderr, 'FAIL: app.js, line 2: ReferenceError: missing is not defined\n');
 });
 
 test('files not named by the page are added, wait() for timers, a test that never ends', {skip}, async() => {
@@ -117,7 +118,7 @@ test('files not named by the page are added, wait() for timers, a test that neve
         files);
     assert.equal(r.stdout, 'PASS\n', r.stderr);
     const forever = await grade(page, 'await new Promise(() => {});', files);
-    assert.equal(forever.stdout, 'FAIL: the test took more than 5 s\n');
+    assert.equal(forever.stderr, 'FAIL: the test took more than 5 s\n');
 });
 
 test('no network: a page cannot fetch', {skip}, async() => {
