@@ -187,11 +187,13 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
             const analysis = Object.keys(analyzers).filter((lang) => analyzers[lang].available() && languages.includes(lang));
             // Languages with Step (C# only when the server has .NET and netcoredbg).
             const debug = languages.filter(debuggerAvailable);
-            res.end(JSON.stringify(signed ? {ok: true, languages, analysis, debug, version: VERSION, sessions: total,
+            // SQL transaction sessions (two panes on one database, lib/sqltxn.js), runner 0.29.0.
+            const sqltxn = languages.includes('mysql');
+            res.end(JSON.stringify(signed ? {ok: true, languages, analysis, debug, sqltxn, version: VERSION, sessions: total,
                 runs: queue.running, queued: queue.queued,
                 versions: Object.fromEntries(languages.map((lang) => [lang, all[lang] || ''])), compilers, compat: COMPAT,
                 analysisConnections: analysisTotal}
-                : {ok: true, languages, analysis, debug}));
+                : {ok: true, languages, analysis, debug, sqltxn}));
             return;
         }
         if (req.method === 'POST' && req.url === '/deploy') {

@@ -55,6 +55,13 @@ Query OK, errors with their line). The database is dropped at the end. Create th
 `sudo bash deploy/mariadb-admin.sh <password>` and set `CODELAB_MYSQL_USER=codelab_admin`, `CODELAB_MYSQL_PASSWORD`
 and `CODELAB_MYSQL_SOCKET` (default `/run/mysqld/mysqld.sock`). Without them SQL is not offered.
 
+Transactions (0.29.0): `{type: "start", lang: "mysql", txn: true, setup}` opens two `mariadb` clients on the database
+of the session (panes `A` and `B`, `--force`, `innodb_lock_wait_timeout` 20 s, a statement may run 60 s) and answers
+`txnready`. Each `{type: "sql", pane, code}` gets `busy` with its number, the output of that pane (`out` / `err` with
+`pane`) and `done` when the code has run: a marker statement after the code waits with it, so a statement that waits for
+a lock of the other pane keeps its pane busy. The session ends after 15 minutes (`CODELAB_TXN_SECONDS`), on `stop`, or
+when the client goes away. `GET /health` tells `sqltxn: true` when SQL is set up.
+
 ## Language services: C# (Roslyn), Java, C and C++ (clangd)
 
 With the .NET 8 runtime on the server and the analyzer in `roslyn/` published, the runner also answers the C# editors

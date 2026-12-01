@@ -99,3 +99,43 @@ test('an error in the setup is reported as such', {skip}, async() => {
     assert.match(r.err, /^Setup: ERROR 1064/);
     assert.equal(r.exit.status, 'runtime');
 });
+
+test('a transaction session: B waits for the lock of A until A commits', {skip}, async() => {
+    const token = sign({u: 11, s: 'test', e: Math.floor(Date.now() / 1000) + 60, n: randomUUID()}, SECRET);
+    const ws = new WebSocket(`${base}?token=${token}`);
+    const events = [];
+    const out = {A: '', B: ''};
+    const send = (pane, code) => ws.send(JSON.stringify({type: 'sql', pane, code}));
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const waitFor = async(check) => {
+        for (let i = 0; i < 100 && !check(); i++) {
+            await sleep(100);
+        }
+        return check();
+    };
+    ws.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+        events.push(message);
+        if (message.type === 'out' || message.type === 'err') {
+            out[message.pane] += message.data;
+        }
+    };
+    await new Promise((resolve) => (ws.onopen = resolve));
+    ws.send(JSON.stringify({type: 'start', lang: 'mysql', txn: true, code: '-- two sessions',
+        setup: 'CREATE TABLE t (id INT PRIMARY KEY, n INT) ENGINE=InnoDB;\nINSERT INTO t VALUES (1, 1);'}));
+    assert.ok(await waitFor(() => events.some((e) => e.type === 'txnready')));
+    const done = (pane, n) => events.some((e) => e.type === 'done' && e.pane === pane && e.n === n);
+    send('A', 'BEGIN;\nUPDATE t SET n = 2 WHERE id = 1;');
+    assert.ok(await waitFor(() => done('A', 1)));
+    send('B', 'UPDATE t SET n = 3 WHERE id = 1;');
+    await sleep(1500);
+    assert.equal(done('B', 2), false, 'B waits for the lock');
+    send('A', 'COMMIT;');
+    assert.ok(await waitFor(() => done('A', 3) && done('B', 2)));
+    send('B', 'SELECT n FROM t;');
+    assert.ok(await waitFor(() => done('B', 4)));
+    assert.match(out.B, /\|\s+3 \|/);
+    assert.doesNotMatch(out.A + out.B, /CODELAB-END/);
+    ws.send(JSON.stringify({type: 'stop'}));
+    await new Promise((resolve) => (ws.onclose = resolve));
+});
