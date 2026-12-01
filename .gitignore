@@ -3,3 +3,4 @@ roslyn/bin/
 roslyn/obj/
 roslyn/publish/
 netcoredbg/
+vendor/jsdom/node_modules/

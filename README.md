@@ -161,6 +161,15 @@ mark on both servers, also when tiny_codelab's Automatic mode turns to the runne
 Since 0.16.1, a Java program without a public class is named after its class with `main` (as tiny_codelab names it
 for Jobe), so it runs instead of failing as class `Main`.
 
+Since 0.30.0, `lang: "web"` grades HTML/CSS/JS answers of qtype_codelab: the program is a test of
+`web/codelab-web.cjs`, `require('codelab-web.cjs').test(html, async ({$, $$, text, style, click, type, submit, wait,
+expect}) => { ... })`, which loads the page in [jsdom](https://github.com/jsdom/jsdom) with the CSS and JS files of the
+run (`files`), runs its scripts in order, then the assertion, and prints `PASS` or `FAIL: <message>` (an error of a
+script fails with its file and line, `app.js, line 4`). There is no network (`fetch` is refused) and no layout (sizes,
+positions and media queries cannot be tested; the cascade can, with `style()`). jsdom is installed into
+`vendor/jsdom/node_modules` by `deploy/jsdom.sh` from its lock file (the deploy runs it); `/health` lists `web` only
+when it is there. The language is for grading only: tiny_codelab does not offer it for examples.
+
 `compat: "runner"` gives the behaviour before 0.16.0 (the exit code decides, 256 MB, warnings allowed); interactive
 sessions keep it always. Signed `GET /health` lists the modes (`compat`). The script
 `devtools/codelab-demo/probe-jobe-runner.php` of the plugins compares both servers with 31 small programs.

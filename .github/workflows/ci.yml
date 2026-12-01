@@ -1,6 +1,6 @@
 # Tests of the CodeLab runner with real programs in the bubblewrap sandbox: C, C++ (also under gdb and their language
 # service, clangd), Java (also its language service), C#, Python,
-# JavaScript, Pascal, PHP, and SQL on
+# JavaScript, Pascal, PHP, HTML/CSS/JS graded in jsdom, and SQL on
 # MariaDB, on Ubuntu 24.04 like the production server.
 name: CI
 
@@ -34,6 +34,9 @@ jobs:
           sudo systemctl start mariadb
           sudo bash deploy/mariadb-admin.sh ci-password-of-the-runner >/dev/null
       - run: npm ci
+      # Grading of HTML/CSS/JS (lang web): jsdom from vendor/jsdom/package-lock.json.
+      - name: jsdom
+        run: bash deploy/jsdom.sh
       - name: Tests
         env:
           CODELAB_MYSQL_PASSWORD: ci-password-of-the-runner

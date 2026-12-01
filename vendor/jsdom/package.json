@@ -1,0 +1,9 @@
+{
+  "name": "codelab-runner-jsdom",
+  "private": true,
+  "description": "jsdom for grading HTML/CSS/JS answers (lang web), installed by deploy/jsdom.sh with npm ci from the lock file.",
+  "license": "GPL-3.0-or-later",
+  "dependencies": {
+    "jsdom": "26.1.0"
+  }
+}
