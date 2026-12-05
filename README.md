@@ -132,7 +132,9 @@ for SQL. Clients that do not know the field can ignore it: nothing else in the a
 Since 0.10.0, both `POST /run` and WebSocket `/session` (`start`) accept an optional `files` array (`[{name, text}]`,
 up to 5 files of 64 KB each; simple names without folders) placed in the program's writable working folder `/work`
 (while `/box` stays read-only). Regular files created or changed by the program are returned after the run (`files`
-in `POST /run`, `{type: "files", files}` before `exit` in `/session`).
+in `POST /run`, `{type: "files", files}` before `exit` in `/session`). For JavaScript and TypeScript the module files
+among them (`.js`, `.mjs`, `.cjs`, `.json`, and for TypeScript `.ts`, `.mts`, `.cts`) are also placed next to the
+program, so `require('./utils.js')` and `import ... from './utils.js'` find them.
 
 Since 0.11.0, C and C++ runs accept whitelisted optional `compiler` (`gcc`, `msvc`, `clang`) and `std`
 (`c99`, `c11`, `c17`, `c23` for C; `c++11`, `c++14`, `c++17`, `c++20`, `c++23` for C++). In `msvc` mode, gcc/g++
