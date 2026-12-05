@@ -20,7 +20,12 @@ import {languageAvailable} from '../lib/sandbox.js';
 const node = (script) => spawnSync('/usr/bin/node', ['-e', script]).status === 0;
 const noJs = !languageAvailable('javascript') && 'Node.js is not installed';
 const noTs = !languageAvailable('typescript') && 'Node.js cannot run TypeScript';
-const noFetch = !node('process.exit(typeof fetch === "function" ? 0 : 1)') && 'Node.js has no fetch';
+// The flag the runner adds to JavaScript: older versions of Node.js do not know it and keep failing here.
+const noFlag = spawnSync('/usr/bin/node', ['--disable-wasm-trap-handler', '-e', '']).status !== 0
+    && 'Node.js does not know --disable-wasm-trap-handler';
+// ES modules in files .js need a Node that finds the syntax by itself (22.12 and newer).
+const noDetect = !node('process.exit(process.features.require_module ? 0 : 1)')
+    && 'Node.js does not detect ES modules in .js files';
 
 /**
  * Run a program and expect its output.
@@ -37,7 +42,7 @@ const prints = async(lang, code, expected) => {
     }
 };
 
-test('JavaScript: fetch of a server of the program', {skip: noJs || noFetch}, async() => {
+test('JavaScript: fetch of a server of the program', {skip: noJs || noFlag}, async() => {
     await prints('javascript', `const server = require('http').createServer((q, s) => s.end('ok'));
 server.listen(3000, async () => {
     console.log(await (await fetch('http://127.0.0.1:3000/')).text());
@@ -46,7 +51,7 @@ server.listen(3000, async () => {
 `, 'ok\n');
 });
 
-test('JavaScript: an ES module imports node:http', {skip: noJs || noFetch}, async() => {
+test('JavaScript: an ES module imports node:http', {skip: noJs || noFlag || noDetect}, async() => {
     await prints('javascript', "import {createServer} from 'node:http';\nconsole.log(typeof createServer);\n",
         'function\n');
 });
