@@ -5,7 +5,7 @@
 // version. It is distributed WITHOUT ANY WARRANTY; see <http://www.gnu.org/licenses/>.
 
 /**
- * JavaScript and TypeScript programs of several files: require and import of the other files of the example.
+ * JavaScript, TypeScript and Python programs of several files: require and import of the other files of the example.
  *
  * @copyright  2026 Boban Blagojević
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -18,6 +18,7 @@ import {languageAvailable} from '../lib/sandbox.js';
 
 const noJs = !languageAvailable('javascript') && 'Node.js is not installed';
 const noTs = !languageAvailable('typescript') && 'Node.js cannot run TypeScript';
+const noPython = !languageAvailable('python') && 'Python is not installed';
 // ES modules in files .js need a Node that finds the syntax by itself (22.12 and newer).
 const noDetect = spawnSync('/usr/bin/node', ['-e', 'process.exit(process.features.require_module ? 0 : 1)']).status !== 0
     && 'Node.js does not detect ES modules in .js files';
@@ -56,6 +57,14 @@ test('JavaScript: import of a .js file', {skip: noJs || noDetect}, async() => {
 test('TypeScript: import of another .ts file', {skip: noTs}, async() => {
     await prints42('typescript', "import {twice} from './utils.ts';\nconst n: number = 21;\nconsole.log(twice(n));\n",
         {'utils.ts': 'export const twice = (x: number): number => 2 * x;\n'});
+});
+
+test('Python: import of another .py file, also in the Jobe mode of grading', {skip: noPython}, async() => {
+    const files = {'geometry.py': 'def twice(x):\n    return 2 * x\n'};
+    await prints42('python', 'import geometry\nprint(geometry.twice(21))\n', files);
+    const r = await runBatch({lang: 'python', code: 'from geometry import twice\nprint(twice(21))\n', compat: 'jobe',
+        files: [{name: 'geometry.py', text: files['geometry.py']}]});
+    assert.equal(r.stdout, '42\n');
 });
 
 test('the other files stay in the working folder, where the program reads and writes them', {skip: noJs}, async() => {
