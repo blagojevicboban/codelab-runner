@@ -13,7 +13,8 @@
  *         expect($('h1').textContent).toBe('Zdravo');
  *     });
  *
- * and it prints PASS, or FAIL: <message> on the standard error with exit code 1 (as a failed unit test). The CSS and JS files of the question are in the working folder: a
+ * and it prints PASS, or FAIL: <message> on the standard error with exit code 1 (as a failed unit test). The CSS and
+ * JS files of the question are in the working folder: a
  * <link rel="stylesheet" href="style.css"> or <script src="app.js"> takes them, the ones not named are added at the end
  * (as in the Web Lab of tiny_codelab). Nothing is loaded from the network. Scripts run in the order of the page; an
  * error of a script or of an event handler fails the test with its file and line (app.js, line 4). jsdom has no layout:
@@ -27,94 +28,10 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const {JSDOM, VirtualConsole} = require('jsdom');
+const {AssertionFailed, errorText, matchers, place, show} = require('./codelab-expect.cjs');
 
 /** Longest time of one test (milliseconds): the assertion and what it waits for. */
 const TEST_TIME = 5000;
-
-/**
- * A value in a message: strings quoted, the rest as JSON, short.
- *
- * @param {*} value
- * @returns {string}
- */
-const show = (value) => {
-    let text;
-    if (value === undefined) {
-        text = 'undefined';
-    } else if (value && typeof value === 'object' && value.nodeType === 1) {
-        text = `<${value.tagName.toLowerCase()}${value.id ? '#' + value.id : ''}>`;
-    } else {
-        try {
-            text = JSON.stringify(value);
-        } catch (e) {
-            text = String(value);
-        }
-        text = text === undefined ? String(value) : text;
-    }
-    return text.length > 120 ? text.slice(0, 117) + '...' : text;
-};
-
-/**
- * The file and line of an error, from its stack: "app.js, line 4" (empty when it is not in a file of the page).
- *
- * @param {Error} error
- * @returns {string}
- */
-const place = (error) => {
-    const m = /\b(index\.html|[\w.-]+\.(?:js|mjs)):(\d+)(?::\d+)?\)?\s*$/m.exec(String(error && error.stack || ''));
-    return m ? `${m[1]}, line ${m[2]}` : '';
-};
-
-/**
- * The message of an error of the page.
- *
- * @param {Error} error
- * @returns {string}
- */
-const errorText = (error) => {
-    const where = place(error);
-    const what = error && error.name ? `${error.name}: ${error.message}` : String(error);
-    return where ? `${where}: ${what}` : what;
-};
-
-/**
- * The matchers of expect(value), and expect(value).not.
- *
- * @param {*} value
- * @param {boolean} negate
- * @returns {Object}
- */
-const matchers = (value, negate) => {
-    const check = (ok, text) => {
-        if (ok === negate) {
-            throw new AssertionFailed(`expected ${show(value)} ${negate ? 'not ' : ''}${text}`);
-        }
-    };
-    const classes = () => (value && value.classList ? [...value.classList] : []);
-    return {
-        toBe: (expected) => check(Object.is(value, expected), `to be ${show(expected)}`),
-        toEqual: (expected) => check(JSON.stringify(value) === JSON.stringify(expected), `to equal ${show(expected)}`),
-        toContain: (part) => check(value != null && typeof value.includes === 'function' && value.includes(part),
-            `to contain ${show(part)}`),
-        toMatch: (pattern) => check(typeof value === 'string' && (pattern instanceof RegExp ? pattern.test(value)
-            : value.includes(String(pattern))), `to match ${String(pattern)}`),
-        toBeTruthy: () => check(!!value, 'to be truthy'),
-        toBeFalsy: () => check(!value, 'to be falsy'),
-        toBeNull: () => check(value === null, 'to be null'),
-        toBeDefined: () => check(value !== undefined, 'to be defined'),
-        toHaveLength: (n) => check(value != null && value.length === n, `to have length ${n}`),
-        toBeGreaterThan: (n) => check(Number(value) > n, `to be greater than ${n}`),
-        toBeLessThan: (n) => check(Number(value) < n, `to be less than ${n}`),
-        toHaveClass: (name) => check(classes().includes(name), `to have the class ${show(name)}`),
-        toHaveAttribute: (name, expected) => check(!!value && typeof value.hasAttribute === 'function'
-            && value.hasAttribute(name) && (expected === undefined || value.getAttribute(name) === String(expected)),
-        `to have the attribute ${name}${expected === undefined ? '' : '=' + show(String(expected))}`),
-    };
-};
-
-/** A failed assertion (its message is the whole result). */
-class AssertionFailed extends Error {
-}
 
 /**
  * The CSS and JS files of the working folder.
