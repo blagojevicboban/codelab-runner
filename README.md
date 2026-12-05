@@ -173,6 +173,13 @@ positions and media queries cannot be tested; the cascade can, with `style()`). 
 `vendor/jsdom/node_modules` by `deploy/jsdom.sh` from its lock file (the deploy runs it); `/health` lists `web` only
 when it is there. The language is for grading only: tiny_codelab does not offer it for examples.
 
+JavaScript and TypeScript tests of an HTTP server use `web/codelab-http.cjs`: the program of a test is the answer, which
+starts a server (`node:http`, any port), followed by `require('codelab-http.cjs').test(async ({request, expect}) => {
+... })`. `request(method, path, body, headers)` gives `{status, headers, body, json}`; an object as the body is sent as
+JSON. It prints `PASS`, or `FAIL: <message>` on the standard error with exit code 1, and ends the program with its
+servers. The sandbox is unchanged (`--unshare-all`): the program has only the loopback of its own network namespace, so
+nothing outside is reached. The folder `web` is mounted read-only for JavaScript and TypeScript.
+
 `compat: "runner"` gives the behaviour before 0.16.0 (the exit code decides, 256 MB, warnings allowed); interactive
 sessions keep it always. Signed `GET /health` lists the modes (`compat`). The script
 `devtools/codelab-demo/probe-jobe-runner.php` of the plugins compares both servers with 31 small programs.
