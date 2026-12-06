@@ -243,3 +243,78 @@ test('a database dropped while it is being made is not left behind', {skip}, asy
     });
     assert.notEqual(code, 0);
 });
+
+/**
+ * A client that stays open for a statement.
+ *
+ * @param {SessionDatabase} database
+ * @param {string} code
+ * @param {string} [account]
+ * @returns {{child: Object, closed: Promise<number>}}
+ */
+const open = (database, code, account = undefined) => {
+    const socket = process.env.CODELAB_MYSQL_SOCKET || '/run/mysqld/mysqld.sock';
+    const {args, env} = database.client(['--batch', `--socket=${socket}`], account);
+    const child = spawn('mariadb', args, {env: {PATH: process.env.PATH, ...env}});
+    const closed = new Promise((resolve) => child.on('close', resolve));
+    child.stdin.end(code);
+    return {child, closed};
+};
+
+test('the watchdog ends long statements of the user and of both accounts', {skip, timeout: 30000}, async() => {
+    const database = new SessionDatabase(60);
+    let told = 0;
+    database.onExpire = () => told++;
+    await database.create();
+    await database.createAccounts();
+    // The accounts keep their limit of 60 s; the watchdog is given a shorter one.
+    database.seconds = 1;
+    const clients = [open(database, 'SELECT SLEEP(60);'), open(database, 'SELECT SLEEP(60);', 'ana'),
+        open(database, 'SELECT SLEEP(60);', 'marko')];
+    try {
+        const codes = await Promise.all(clients.map((c) => c.closed));
+        assert.ok(codes.every((code) => code !== 0));
+        assert.equal(database.expired, true);
+        assert.ok(told >= 3);
+        // The database stays for what comes next.
+        assert.equal(await open(database, 'SELECT 1;').closed, 0);
+    } finally {
+        clients.forEach((c) => c.child.kill('SIGKILL'));
+        await database.drop();
+    }
+});
+
+test('the watchdog also works when no connection of the account is free', {skip, timeout: 30000}, async() => {
+    const database = new SessionDatabase(60);
+    await database.create();
+    database.seconds = 1;
+    const clients = [1, 2, 3].map(() => open(database, 'SELECT SLEEP(60);'));
+    try {
+        const codes = await Promise.all(clients.map((c) => c.closed));
+        assert.ok(codes.every((code) => code !== 0));
+    } finally {
+        clients.forEach((c) => c.child.kill('SIGKILL'));
+        await database.drop();
+    }
+});
+
+test('the watchdog leaves shorter statements and idle connections alone', {skip, timeout: 30000}, async() => {
+    const database = new SessionDatabase(5);
+    await database.create();
+    try {
+        const socket = process.env.CODELAB_MYSQL_SOCKET || '/run/mysqld/mysqld.sock';
+        const idle = database.client(['--batch', `--socket=${socket}`]);
+        const child = spawn('mariadb', [...idle.args, '--unbuffered'], {env: {PATH: process.env.PATH, ...idle.env}});
+        let out = '';
+        child.stdout.on('data', (c) => (out += c));
+        const closed = new Promise((resolve) => child.on('close', resolve));
+        child.stdin.write('SELECT SLEEP(3);\n');
+        await new Promise((resolve) => setTimeout(resolve, 9000));
+        child.stdin.end('SELECT 42 AS later;\n');
+        assert.equal(await closed, 0);
+        assert.match(out, /42/);
+        assert.equal(database.expired, false);
+    } finally {
+        await database.drop();
+    }
+});
