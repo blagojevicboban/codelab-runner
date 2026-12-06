@@ -1,0 +1,11 @@
+{
+  "name": "codelab-runner-npm",
+  "private": true,
+  "description": "The white list of NPM packages for JavaScript and TypeScript programs, installed by deploy/npm.sh with npm ci from the lock file.",
+  "license": "GPL-3.0-or-later",
+  "dependencies": {
+    "csv-parse": "7.0.3",
+    "dayjs": "1.11.23",
+    "lodash": "4.18.1"
+  }
+}

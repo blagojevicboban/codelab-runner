@@ -196,6 +196,15 @@ JSON. It prints `PASS`, or `FAIL: <message>` on the standard error with exit cod
 servers. The sandbox is unchanged (`--unshare-all`): the program has only the loopback of its own network namespace, so
 nothing outside is reached. The folder `web` is mounted read-only for JavaScript and TypeScript.
 
+Since 0.33.0, JavaScript and TypeScript programs can use a fixed white list of NPM packages: `csv-parse` (also
+`csv-parse/sync`), `dayjs` and `lodash`, as `require` or as `import`. They are installed into `vendor/npm/node_modules`
+by `deploy/npm.sh` with `npm ci --ignore-scripts` from `vendor/npm/package-lock.json` (fixed versions, integrity hashes;
+the deploy runs it, a failed install leaves the server without them only) and mounted read-only as `/node_modules`, where
+Node.js finds them from `/box` (`NODE_PATH` would not reach `import`). Nothing can be installed from a program or a
+question, and the sandbox has no network. A new package or version is a pull request that changes the two files of
+`vendor/npm`. Signed or not, `GET /health` lists the installed ones with their versions as `packages`. The Step debugger
+sees them too. On a server without the install (and on Jobe) a program that uses one fails with `Cannot find module`.
+
 `compat: "runner"` gives the behaviour before 0.16.0 (the exit code decides, 256 MB, warnings allowed); interactive
 sessions keep it always. Signed `GET /health` lists the modes (`compat`). The script
 `devtools/codelab-demo/probe-jobe-runner.php` of the plugins compares both servers with 31 small programs.
@@ -207,7 +216,7 @@ cannot open sessions in the name of another), add it to `CODELAB_SECRETS` as `si
 site id is shown under the state of the interactive server in the tiny_codelab settings (the first 12 characters of
 sha1 of the site address). With only `CODELAB_SECRETS`, sites that are not listed are refused.
 
-`GET /health` answers `{ok, languages}` (the languages installed on the server); a request signed like a run (empty body) also gets `version`, `sessions`,
+`GET /health` answers `{ok, languages, ...}` (the languages installed on the server); a request signed like a run (empty body) also gets `version`, `sessions`,
 `runs`, `queued` and the `versions` of the languages (as Jobe gives them), which the settings page of tiny_codelab shows.
 
 ## Building on the server (hooks)

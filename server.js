@@ -27,7 +27,7 @@ import {readFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {pathToFileURL} from 'node:url';
 import {WebSocketServer} from 'ws';
-import {LANGUAGES, debuggerAvailable, languageAvailable, languageVersions} from './lib/sandbox.js';
+import {LANGUAGES, debuggerAvailable, languageAvailable, languageVersions, npmPackages} from './lib/sandbox.js';
 import {mysqlConfigured} from './lib/mysql.js';
 import {Session} from './lib/session.js';
 import {NonceList, Secrets, TokenChecker} from './lib/token.js';
@@ -191,7 +191,9 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
             const sqltxn = languages.includes('mysql');
             // Practice accounts and steps of SQL (lib/sqlsteps.js).
             const sqlaccounts = sqltxn;
-            const features = {ok: true, languages, analysis, debug, sqltxn, sqlaccounts};
+            // NPM packages of JavaScript and TypeScript with their versions (vendor/npm), runner 0.33.0.
+            const packages = languages.includes('javascript') ? npmPackages() : {};
+            const features = {ok: true, languages, analysis, debug, sqltxn, sqlaccounts, packages};
             res.end(JSON.stringify(signed ? {...features, version: VERSION, sessions: total,
                 runs: queue.running, queued: queue.queued,
                 versions: Object.fromEntries(languages.map((lang) => [lang, all[lang] || ''])), compilers, compat: COMPAT,
