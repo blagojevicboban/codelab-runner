@@ -243,3 +243,28 @@ test('a database dropped while it is being made is not left behind', {skip}, asy
     });
     assert.notEqual(code, 0);
 });
+
+const REFUSAL = [
+    {as: 'ana', sql: 'SELECT naslov FROM knjiga;', continue: true},
+    {grant: {account: 'ana', privileges: ['SELECT'], table: 'nema'}, continue: true},
+    {grant: {account: 'ana', privileges: ['SELECT'], table: 'knjiga'}},
+    {as: 'ana', sql: 'SELECT naslov FROM knjiga;'},
+];
+
+test('a step with continue may fail: a refusal, a grant, and the same query again', {skip}, async() => {
+    const r = await runBatch({lang: 'mysql', setup: SETUP, steps: REFUSAL});
+    assert.equal(r.status, 'ok', r.stderr);
+    assert.match(r.stderr, /command denied[\s\S]*ERROR 1146/);
+    assert.match(r.stdout, /Prokleta avlija/);
+    const s = await sql(undefined, SETUP, {steps: REFUSAL});
+    assert.equal(s.exit.status, 'ok');
+    assert.match(s.err, /command denied/);
+    assert.match(s.out, /Prokleta avlija/);
+});
+
+test('a later step without continue still ends the run and sets its status', {skip}, async() => {
+    const r = await runBatch({lang: 'mysql', setup: SETUP, steps: [REFUSAL[0],
+        {sql: 'SELECT nema FROM knjiga;'}, {sql: "SELECT 'posle';"}]});
+    assert.equal(r.status, 'runtime');
+    assert.doesNotMatch(r.stdout, /posle/);
+});

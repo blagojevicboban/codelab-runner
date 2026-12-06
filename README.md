@@ -63,7 +63,9 @@ a lock of the other pane keeps its pane busy. The session ends after 15 minutes 
 when the client goes away. `GET /health` tells `sqltxn: true` when SQL is set up.
 
 Users and privileges: every database session may have two practice accounts, `ana` and `marko`. Instead of `code`,
-`POST /run` and `start` of a session take `steps` (and `setup`), run one after another until the first that fails:
+`POST /run` and `start` of a session take `steps` (and `setup`), run one after another until the first that fails. A
+step with `"continue": true` may fail without ending the run (to show a refusal and what follows it): its message is in
+the output, and the status of the run comes from the other steps. A time or output limit always ends the run.
 
 ```json
 {"lang": "mysql", "setup": "CREATE TABLE knjiga (id INT, naslov VARCHAR(50));", "steps": [

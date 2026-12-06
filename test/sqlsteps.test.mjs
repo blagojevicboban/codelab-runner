@@ -57,3 +57,11 @@ test('steps of one kind each, and limits of their number and size', () => {
     assert.equal(normalizeSteps(Array(MAX_STEPS + 1).fill({sql: 'SELECT 1'}), 10000).ok, false);
     assert.equal(normalizeSteps([{sql: 'SELECT 1'}, {sql: 'SELECT 2'}], 10).ok, false);
 });
+
+test('continue is a flag of a step', () => {
+    assert.equal(one({sql: 'SELECT 1', continue: true}).steps[0].continue, true);
+    assert.equal(Object.hasOwn(one({sql: 'SELECT 1', continue: false}).steps[0], 'continue'), false);
+    const grant = {account: 'ana', privileges: ['SELECT']};
+    assert.equal(one({grant, continue: true}).steps[0].continue, true);
+    assert.equal(one({sql: 'SELECT 1', continue: 'yes'}).ok, false);
+});
