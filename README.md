@@ -80,6 +80,10 @@ the session's database only (a `table`, a `procedure`, a `function`, or all of i
 lists. An account starts with `SHOW VIEW` alone, which lets it open the database. `GET /health` tells
 `sqlaccounts: true`.
 
+While a session or a graded run has a database, the runner looks every 2 s (`CODELAB_SQL_WATCH_SECONDS`, `0` switches it
+off) at the statements of its accounts, signed in as each of them, and ends the connection of a statement that has run a
+second longer than its limit. The run then has the status `time`; a session ends.
+
 ## Language services: C# (Roslyn), Java, C and C++ (clangd)
 
 With the .NET 8 runtime on the server and the analyzer in `roslyn/` published, the runner also answers the C# editors
