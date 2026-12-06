@@ -189,11 +189,14 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
             const debug = languages.filter(debuggerAvailable);
             // SQL transaction sessions (two panes on one database, lib/sqltxn.js), runner 0.29.0.
             const sqltxn = languages.includes('mysql');
-            res.end(JSON.stringify(signed ? {ok: true, languages, analysis, debug, sqltxn, version: VERSION, sessions: total,
+            // Practice accounts and steps of SQL (lib/sqlsteps.js).
+            const sqlaccounts = sqltxn;
+            const features = {ok: true, languages, analysis, debug, sqltxn, sqlaccounts};
+            res.end(JSON.stringify(signed ? {...features, version: VERSION, sessions: total,
                 runs: queue.running, queued: queue.queued,
                 versions: Object.fromEntries(languages.map((lang) => [lang, all[lang] || ''])), compilers, compat: COMPAT,
                 analysisConnections: analysisTotal}
-                : {ok: true, languages, analysis, debug, sqltxn}));
+                : features));
             return;
         }
         if (req.method === 'POST' && req.url === '/deploy') {

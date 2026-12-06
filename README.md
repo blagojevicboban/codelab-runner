@@ -62,6 +62,22 @@ of the session (panes `A` and `B`, `--force`, `innodb_lock_wait_timeout` 20 s, a
 a lock of the other pane keeps its pane busy. The session ends after 15 minutes (`CODELAB_TXN_SECONDS`), on `stop`, or
 when the client goes away. `GET /health` tells `sqltxn: true` when SQL is set up.
 
+Users and privileges: every database session may have two practice accounts, `ana` and `marko`. Instead of `code`,
+`POST /run` and `start` of a session take `steps` (and `setup`), run one after another until the first that fails:
+
+```json
+{"lang": "mysql", "setup": "CREATE TABLE knjiga (id INT, naslov VARCHAR(50));", "steps": [
+    {"grant": {"account": "ana", "privileges": ["SELECT"], "table": "knjiga", "columns": ["naslov"]}},
+    {"as": "ana", "sql": "SHOW GRANTS; SELECT naslov FROM knjiga;"},
+    {"revoke": {"account": "ana", "privileges": ["SELECT"], "table": "knjiga", "columns": ["naslov"]}}
+]}
+```
+
+The session's user cannot grant: the runner builds `GRANT` and `REVOKE` itself, for the practice accounts and objects of
+the session's database only (a `table`, a `procedure`, a `function`, or all of it), with privileges and names from white
+lists. An account starts with `SHOW VIEW` alone, which lets it open the database. `GET /health` tells
+`sqlaccounts: true`.
+
 ## Language services: C# (Roslyn), Java, C and C++ (clangd)
 
 With the .NET 8 runtime on the server and the analyzer in `roslyn/` published, the runner also answers the C# editors

@@ -12,7 +12,7 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test test/*.test.mjs",
-    "test:unit": "node --test test/token.test.mjs test/queue.test.mjs test/cache.test.mjs test/deploy.test.mjs test/main.test.mjs test/errors.test.mjs test/files.test.mjs test/compiler.test.mjs test/compat.test.mjs test/analysis.test.mjs test/clangd.test.mjs"
+    "test:unit": "node --test test/token.test.mjs test/queue.test.mjs test/cache.test.mjs test/deploy.test.mjs test/main.test.mjs test/errors.test.mjs test/files.test.mjs test/compiler.test.mjs test/compat.test.mjs test/analysis.test.mjs test/clangd.test.mjs test/sqlsteps.test.mjs"
   },
   "dependencies": {
     "ws": "8.22.1"
