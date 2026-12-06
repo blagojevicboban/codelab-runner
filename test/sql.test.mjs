@@ -15,8 +15,10 @@ import {after, before, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {WebSocket as WsClient} from 'ws';
 import {randomUUID} from 'node:crypto';
+import {spawn} from 'node:child_process';
 import {startServer} from '../server.js';
 import {sign} from '../lib/token.js';
+import {SessionDatabase} from '../lib/mysql.js';
 
 // Node 20 has no WebSocket client of its own.
 const WebSocket = globalThis.WebSocket ?? WsClient;
@@ -92,6 +94,32 @@ test('no other databases, no files, and a time limit per statement', {skip}, asy
     assert.match(file.out, /NULL/);
     const slow = await sql('SELECT SLEEP(20);');
     assert.match(slow.err, /max_statement_time exceeded/);
+});
+
+test('statements that still run end when the database is dropped', {skip, timeout: 30000}, async() => {
+    const database = new SessionDatabase(60);
+    await database.create();
+    const {args, env} = database.client(['--batch', '--unbuffered',
+        `--socket=${process.env.CODELAB_MYSQL_SOCKET || '/run/mysqld/mysqld.sock'}`]);
+    const clients = [1, 2].map(() => {
+        const child = spawn('mariadb', args, {env: {PATH: process.env.PATH, ...env}});
+        const ready = new Promise((resolve) => child.stdout.once('data', resolve));
+        const closed = new Promise((resolve) => child.on('close', resolve));
+        child.stdin.write("SELECT 'ready';\nSELECT SLEEP(60);\n");
+        child.stdin.end();
+        return {child, ready, closed};
+    });
+    try {
+        await Promise.all(clients.map((c) => c.ready));
+        const started = Date.now();
+        await database.drop();
+        const codes = await Promise.all(clients.map((c) => c.closed));
+        assert.ok(Date.now() - started < 10000, 'the statements went on');
+        assert.ok(codes.every((code) => code !== 0));
+    } finally {
+        clients.forEach((c) => c.child.kill('SIGKILL'));
+        await database.drop();
+    }
 });
 
 test('an error in the setup is reported as such', {skip}, async() => {
