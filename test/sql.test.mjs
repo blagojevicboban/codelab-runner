@@ -19,6 +19,7 @@ import {spawn} from 'node:child_process';
 import {startServer} from '../server.js';
 import {sign} from '../lib/token.js';
 import {SessionDatabase} from '../lib/mysql.js';
+import {runBatch} from '../lib/batch.js';
 
 // Node 20 has no WebSocket client of its own.
 const WebSocket = globalThis.WebSocket ?? WsClient;
@@ -38,13 +39,14 @@ after(() => server.close());
  *
  * @param {string} code
  * @param {string} [setup]
+ * @param {Object} [more] more fields of the start message
  * @returns {Promise<{out: string, err: string, exit: Object}>}
  */
-const sql = (code, setup = '') => new Promise((resolve, reject) => {
+const sql = (code, setup = '', more = {}) => new Promise((resolve, reject) => {
     const token = sign({u: 11, s: 'test', e: Math.floor(Date.now() / 1000) + 60, n: randomUUID()}, SECRET);
     const ws = new WebSocket(`${base}?token=${token}`);
     const result = {out: '', err: '', exit: undefined};
-    ws.onopen = () => ws.send(JSON.stringify({type: 'start', lang: 'mysql', code, setup}));
+    ws.onopen = () => ws.send(JSON.stringify({type: 'start', lang: 'mysql', code, setup, ...more}));
     ws.onmessage = (event) => {
         const message = JSON.parse(event.data);
         if (message.type === 'out') {
@@ -166,4 +168,78 @@ test('a transaction session: B waits for the lock of A until A commits', {skip},
     assert.doesNotMatch(out.A + out.B, /CODELAB-END/);
     ws.send(JSON.stringify({type: 'stop'}));
     await new Promise((resolve) => (ws.onclose = resolve));
+});
+
+const STEPS = [
+    {grant: {account: 'ana', privileges: ['SELECT'], table: 'knjiga', columns: ['naslov']}},
+    {as: 'ana', sql: 'SHOW GRANTS;\nSELECT naslov FROM knjiga;'},
+    {as: 'ana', sql: 'SELECT godina FROM knjiga;'},
+];
+
+test('practice accounts: granted columns are read, others are refused', {skip}, async() => {
+    const r = await runBatch({lang: 'mysql', setup: SETUP, steps: STEPS});
+    assert.equal(r.status, 'runtime');
+    assert.match(r.stdout, /GRANT SELECT \(`naslov`\) ON/);
+    assert.match(r.stdout, /Prokleta avlija/);
+    assert.match(r.stderr, /ERROR 1143 .*SELECT command denied/);
+});
+
+test('practice accounts: before a grant and after a revoke the data is refused', {skip}, async() => {
+    const read = {as: 'marko', sql: 'SELECT naslov FROM knjiga;'};
+    const spec = {account: 'marko', privileges: ['SELECT'], table: 'knjiga'};
+    assert.match((await runBatch({lang: 'mysql', setup: SETUP, steps: [read]})).stderr, /command denied/);
+    const r = await runBatch({lang: 'mysql', setup: SETUP, steps: [{grant: spec}, read, {revoke: spec}, read]});
+    assert.match(r.stdout, /Prokleta avlija/);
+    assert.match(r.stderr, /command denied/);
+});
+
+test('practice accounts: a procedure, the user of the session cannot grant, and a refused grant', {skip}, async() => {
+    const setup = `${SETUP}CREATE PROCEDURE broj() SELECT COUNT(*) AS broj FROM knjiga;\n`;
+    const r = await runBatch({lang: 'mysql', setup, steps: [
+        {grant: {account: 'ana', privileges: ['EXECUTE'], procedure: 'broj'}}, {as: 'ana', sql: 'CALL broj();'}]});
+    assert.equal(r.status, 'ok', r.stderr);
+    assert.match(r.stdout, /\|\s+2 \|/);
+    const own = await runBatch({lang: 'mysql', setup, steps: [{sql: 'GRANT SELECT ON knjiga TO CURRENT_USER();'}]});
+    assert.equal(own.status, 'runtime');
+    const missing = await runBatch({lang: 'mysql', steps: [
+        {grant: {account: 'ana', privileges: ['SELECT'], table: 'nema'}}]});
+    assert.equal(missing.status, 'runtime');
+    assert.match(missing.stderr, /^ERROR 1146/);
+    assert.doesNotMatch(missing.stderr, /codelab_admin/);
+});
+
+test('practice accounts in a session, shown as by the mariadb client', {skip}, async() => {
+    const r = await sql(undefined, SETUP, {steps: STEPS});
+    assert.match(r.out, /GRANT SELECT \(`naslov`\) ON `cl_\w+`\.`knjiga` TO ana\n[\s\S]*Query OK/);
+    assert.match(r.out, /Prokleta avlija/);
+    assert.match(r.err, /command denied/);
+    assert.equal(r.exit.status, 'runtime');
+});
+
+test('practice accounts are dropped with the database', {skip}, async() => {
+    const database = new SessionDatabase();
+    await database.create();
+    await database.createAccounts();
+    const socket = process.env.CODELAB_MYSQL_SOCKET || '/run/mysqld/mysqld.sock';
+    const {args, env} = database.client(['--batch', `--socket=${socket}`], 'ana');
+    const signIn = () => new Promise((resolve) => {
+        const child = spawn('mariadb', [...args, '-e', 'SELECT 1'], {env: {PATH: process.env.PATH, ...env}});
+        child.on('close', resolve);
+    });
+    assert.equal(await signIn(), 0);
+    await database.drop();
+    assert.notEqual(await signIn(), 0);
+});
+
+test('a database dropped while it is being made is not left behind', {skip}, async() => {
+    const database = new SessionDatabase();
+    const made = database.create();
+    await database.drop();
+    await made;
+    const socket = process.env.CODELAB_MYSQL_SOCKET || '/run/mysqld/mysqld.sock';
+    const {args, env} = database.client(['--batch', `--socket=${socket}`]);
+    const code = await new Promise((resolve) => {
+        spawn('mariadb', [...args, '-e', 'SELECT 1'], {env: {PATH: process.env.PATH, ...env}}).on('close', resolve);
+    });
+    assert.notEqual(code, 0);
 });
