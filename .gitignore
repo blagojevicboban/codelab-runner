@@ -4,3 +4,4 @@ roslyn/obj/
 roslyn/publish/
 netcoredbg/
 vendor/jsdom/node_modules/
+vendor/npm/node_modules/

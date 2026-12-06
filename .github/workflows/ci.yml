@@ -37,6 +37,9 @@ jobs:
       # Grading of HTML/CSS/JS (lang web): jsdom from vendor/jsdom/package-lock.json.
       - name: jsdom
         run: bash deploy/jsdom.sh
+      # The white list of NPM packages for JavaScript and TypeScript: vendor/npm/package-lock.json.
+      - name: NPM packages
+        run: bash deploy/npm.sh
       - name: Tests
         env:
           CODELAB_MYSQL_PASSWORD: ci-password-of-the-runner
