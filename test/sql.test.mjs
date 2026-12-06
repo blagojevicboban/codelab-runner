@@ -292,6 +292,13 @@ test('the watchdog also works when no connection of the account is free', {skip,
     try {
         const codes = await Promise.all(clients.map((c) => c.closed));
         assert.ok(codes.every((code) => code !== 0));
+        // The extra connection was only for the look: afterwards the account has its usual number again.
+        clearTimeout(database.watchTimer);
+        await database.round;
+        database.seconds = 60;
+        const more = [1, 2, 3, 4, 5, 6].map(() => open(database, 'SELECT SLEEP(2);'));
+        const after = await Promise.all(more.map((c) => c.closed));
+        assert.equal(after.filter((code) => code === 0).length, 3);
     } finally {
         clients.forEach((c) => c.child.kill('SIGKILL'));
         await database.drop();
