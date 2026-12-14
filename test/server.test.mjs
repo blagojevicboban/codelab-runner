@@ -42,14 +42,15 @@ const token = (extra = {}) => sign({u: 7, s: 'test', e: Math.floor(Date.now() / 
  * @param {string} [options.stdin] input given at the start
  * @param {boolean} [options.eof] send the end of the input after the lines
  * @param {boolean} [options.stop] stop the program after the first output
+ * @param {string[]} [options.args] command line arguments of the program
  * @returns {Promise<{out: string, err: string, messages: Object[], exit: Object|undefined}>}
  */
-const session = (lang, code, {lines = [], stdin = '', eof = false, stop = false, grant = {}, files} = {}) =>
+const session = (lang, code, {lines = [], stdin = '', eof = false, stop = false, grant = {}, files, args} = {}) =>
     new Promise((resolve, reject) => {
     const ws = new WebSocket(`${base}?token=${token(grant)}`);
     const result = {out: '', err: '', files: [], messages: [], exit: undefined};
     const pending = [...lines];
-    ws.onopen = () => ws.send(JSON.stringify({type: 'start', lang, code, stdin, ...(files ? {files} : {})}));
+    ws.onopen = () => ws.send(JSON.stringify({type: 'start', lang, code, stdin, ...(files ? {files} : {}), ...(args ? {args} : {})}));
     ws.onmessage = (event) => {
         const message = JSON.parse(event.data);
         result.messages.push(message.type);
@@ -252,4 +253,15 @@ test('interactive session: input files are readable and output files are returne
     assert.equal(r.exit.status, 'ok');
     assert.equal(r.out, '21\n');
     assert.deepEqual(r.files, [{name: 'res.txt', text: 'ok 42\n', size: 6}]);
+});
+
+test('command line arguments of a session: C and Java', async() => {
+    const c = await session('c', '#include <stdio.h>\nint main(int argc, char **argv) { for (int i = 1; i < argc; i++) printf("[%s]", argv[i]); return 0; }',
+        {args: ['a b', "c'd"]});
+    assert.equal(c.out, "[a b][c'd]");
+    const java = await session('java', 'public class Main { public static void main(String[] args) { System.out.print(String.join("+", args)); } }',
+        {args: ['x', 'y']});
+    assert.equal(java.out, 'x+y');
+    const bad = await session('c', 'int main(void) { return 0; }', {args: 'text'});
+    assert.equal(bad.exit.type, 'error');
 });

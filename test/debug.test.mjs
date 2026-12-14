@@ -323,3 +323,10 @@ test('memory leak detection in debug mode reports unfreed malloc blocks and clea
     assert.equal(r2.exit.status, 'ok');
     assert.equal(r2.exit.leaks, undefined);
 });
+
+test('command line arguments reach main under gdb', async() => {
+    const code = '#include <stdio.h>\nint main(int argc, char **argv)\n{\n    printf("%d:%s\\n", argc, argc > 1 ? argv[1] : "-");\n    return 0;\n}\n';
+    const r = await debug('c', code, () => [{type: 'continue'}], '', {args: ["it's here", 'two']});
+    assert.equal(r.out, "3:it's here\n");
+    assert.equal(r.exit.status, 'ok');
+});

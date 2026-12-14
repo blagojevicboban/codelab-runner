@@ -185,3 +185,10 @@ test('C#: a compile error is reported as for Run', {skip}, async() => {
     assert.equal(r.exit.type, 'compile');
     assert.match(r.exit.output, /CS0029/);
 });
+
+test('command line arguments reach Main under netcoredbg', {skip}, async() => {
+    const code = 'using System;\nclass P\n{\n    static void Main(string[] args)\n    {\n        Console.WriteLine(args.Length + ":" + string.Join(",", args));\n    }\n}\n';
+    const r = await debug(code, () => [{type: 'continue'}], '', {args: ['a b', 'c']});
+    assert.equal(r.out, '2:a b,c\n');
+    assert.equal(r.exit.status, 'ok');
+});

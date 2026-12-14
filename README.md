@@ -151,6 +151,10 @@ not in it; the start of the runtime is (about 0.05 s for C, 0.3 s for Java and C
 solution, not a measure of a judge. There is no `time` when nothing ran (a compilation error, a refused request) and
 for SQL. Clients that do not know the field can ignore it: nothing else in the answer changed.
 
+Since 0.34.0, both `POST /run` and WebSocket `/session` (`start`) accept an optional `args` array of strings (at most 16, each
+at most 256 characters, no NUL): the command line arguments of the program (`argv` in C and C++, `args` in Java and C#,
+`sys.argv` in Python, and so on). SQL takes none. Step passes them in C, C++ and C#; Java and JavaScript steps run without.
+
 Since 0.10.0, both `POST /run` and WebSocket `/session` (`start`) accept an optional `files` array (`[{name, text}]`,
 up to 5 files of 64 KB each; simple names without folders) placed in the program's writable working folder `/work`
 (while `/box` stays read-only). Regular files created or changed by the program are returned after the run (`files`
@@ -353,7 +357,7 @@ Each open session is one compiled program and one process (a JVM for Java, Mono 
 
 ## Messages (WebSocket, JSON)
 
-Client to server: `{type: "start", lang, code, stdin, debug, step, breakpoints, setup}`, `{type: "stdin", data}`,
+Client to server: `{type: "start", lang, code, stdin, args, debug, step, breakpoints, setup}`, `{type: "stdin", data}`,
 `{type: "eof"}`, `{type: "stop"}`; with `debug: true` (C and C++): `{type: "breakpoints", lines}` at any time, and while
 paused `{type: "step"}` (into calls), `{type: "next"}` (over calls), `{type: "out"}` (out of the function),
 `{type: "continue"}` (to the next breakpoint or the end). With `step: false` the program stops only at breakpoints.

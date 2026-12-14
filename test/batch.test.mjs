@@ -527,3 +527,28 @@ test('a Java program without a public class runs as its class with main', async(
     const r = await post({lang: 'java', code});
     assert.deepEqual([r.data.status, r.data.stdout], ['ok', '5\n'], r.data.stderr || r.data.cmpinfo);
 });
+
+test('command line arguments: argv of C, args of Java and C#, sys.argv of Python', async() => {
+    const c = await post({lang: 'c', args: ['one', 'two words', "it's"],
+        code: '#include <stdio.h>\nint main(int argc, char **argv) { printf("%d", argc); for (int i = 1; i < argc; i++) printf("|%s", argv[i]); printf("\\n"); return 0; }'});
+    assert.equal(c.data.stdout, '4|one|two words|it\'s\n');
+    const none = await post({lang: 'c', code: '#include <stdio.h>\nint main(int argc, char **argv) { printf("%d\\n", argc); return 0; }'});
+    assert.equal(none.data.stdout, '1\n');
+    const java = await post({lang: 'java', args: ['a', 'b'],
+        code: 'public class Main { public static void main(String[] args) { System.out.println(args.length + ":" + String.join(",", args)); } }'});
+    assert.equal(java.data.stdout, '2:a,b\n');
+    const cs = await post({lang: 'csharp', args: ['x', 'y z'],
+        code: 'using System; class P { static void Main(string[] args) { Console.WriteLine(args.Length + ":" + string.Join(",", args)); } }'});
+    assert.equal(cs.data.stdout, '2:x,y z\n');
+    const py = await post({lang: 'python', args: ['5'], code: 'import sys\nprint(int(sys.argv[1]) * 2)\n'});
+    assert.equal(py.data.stdout, '10\n');
+});
+
+test('command line arguments are validated', async() => {
+    for (const args of ['text', [1], [`${'x'.repeat(257)}`], new Array(17).fill('a'), ['a\0b']]) {
+        const r = await post({lang: 'c', code: 'int main(void) { return 0; }', args});
+        assert.equal(r.data.status, 'error', JSON.stringify(args).slice(0, 40));
+    }
+    const sql = await post({lang: 'mysql', code: 'SELECT 1;', args: ['a']});
+    assert.equal(sql.data.status, 'error');
+});
