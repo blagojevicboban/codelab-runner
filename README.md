@@ -182,6 +182,10 @@ Since 0.12.0, C and C++ runs accept optional `sanitize: true` (safe mode: `-fsan
 `max_allocation_size_mb=256`, linking `codelab_unbuffered.c` instead of `stdbuf`) to report out-of-bounds array
 access, use-after-free, null dereference, division by zero and signed integer overflow with exact source lines.
 
+Since 0.39.0, a run for grading of C or C++ with `warnings: true` only compiles the program, with `-Wall` instead of `-w`,
+and runs nothing. The answer has `status: "ok"` and the messages of the compiler in `warnings` (an empty text when there
+are none), or `compile` with `cmpinfo`. Nothing is linked, so a function without `main` can be checked too.
+
 Since 0.16.0, runs for grading work **as on Jobe** (`compat: "jobe"`, the default), so that a program gets the same
 mark on both servers, also when tiny_codelab's Automatic mode turns to the runner because Jobe does not answer:
 

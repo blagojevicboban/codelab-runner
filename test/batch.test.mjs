@@ -427,6 +427,35 @@ test('safe mode (ASan/UBSan): catches out-of-bounds array access with line numbe
     assert.match(r.data.stderr, /prog\.c:5/);
 });
 
+test('compiler warnings: -Wall without running or linking the program', async() => {
+    // A function without main, with an unused variable; it would print when run.
+    const code = '#include <stdio.h>\nint f(int x) {\n    int unused;\n    printf("%s\\n", x);\n}\n';
+    const r = await post({lang: 'c', code, warnings: true});
+    assert.equal(r.data.status, 'ok', r.data.stderr);
+    assert.equal(r.data.stdout, '');
+    assert.match(r.data.warnings, /prog\.c:3:\d+: warning: unused variable/);
+    assert.match(r.data.warnings, /prog\.c:4:\d+: warning: format/);
+    assert.match(r.data.warnings, /prog\.c:5:\d+: warning: control reaches end/);
+    // Without warnings the field is there and empty, also the second time and with a second source file.
+    const clean = {lang: 'cpp', code: '#include "a.h"\nint main() { return a(); }\n', warnings: true,
+        files: [{name: 'a.h', text: 'int a();\n'}, {name: 'a.cpp', text: 'int a() { return 0; }\n'}]};
+    for (let i = 0; i < 2; i++) {
+        assert.equal((await post(clean)).data.warnings, '');
+    }
+    // The object file of the check is not taken for the program.
+    const run = {lang: 'c', code: '#include <stdio.h>\nint main(void) { puts("ok"); return 0; }\n'};
+    assert.equal((await post({...run, warnings: true})).data.warnings, '');
+    const ran = await post(run);
+    assert.equal(ran.data.stdout, 'ok\n');
+    assert.equal('warnings' in ran.data, false);
+    // An error is still a compilation error, and the Visual Studio profile works.
+    assert.equal((await post({lang: 'c', code: 'int f( {', warnings: true})).data.status, 'compile');
+    assert.equal((await post({...run, compiler: 'msvc', warnings: true})).data.warnings, '');
+    const msvc = await post({...run, code: run.code.replace('puts', 'int n; puts'), compiler: 'msvc', warnings: true});
+    assert.match(msvc.data.warnings, /unused variable/);
+    assert.equal((await post({lang: 'python', code: 'x = 1', warnings: true})).data.status, 'error');
+});
+
 test('batch run reports peak memory in KB when /usr/bin/time is available', async() => {
     const code = [
         '#include <stdio.h>',
