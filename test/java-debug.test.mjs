@@ -97,6 +97,20 @@ test('Java: every line of main and of the method, with the variables and the cal
     assert.equal(r.exit.status, 'ok');
 });
 
+test('Java: Step goes into the other file, also when the program comes from the cache', {skip}, async() => {
+    // A name of its own for this run, so that the first time is not from the cache.
+    const main = `public class Main {\n    public static void main(String[] args) {\n        int r = Calc.square(3); // ${randomUUID()}\n` +
+        '        System.out.println(r);\n    }\n}\n';
+    const files = [{name: 'Calc.java', text: 'public class Calc {\n    static int square(int x) {\n        int y = x * x;\n' +
+        '        return y;\n    }\n}\n'}];
+    for (const time of ['compiled', 'from the cache']) {
+        const r = await debug(main, () => [{type: 'step'}], '', {files});
+        const trail = r.pauses.map((p) => `${p.file || 'Main.java'}:${p.line}`);
+        assert.ok(trail.includes('Calc.java:3') && trail.includes('Calc.java:4'), `${time}: ${trail.join(' ')}`);
+        assert.equal(r.out, '9\n');
+    }
+});
+
 test('Java: input typed while paused, Step over and out', {skip}, async() => {
     const over = await debug(FACT, (p) => [p.line === 11 ? {type: 'stdin', data: '4\n'} : null, {type: 'next'}]
         .filter(Boolean));
