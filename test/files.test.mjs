@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {MAX_FILES, MAX_FILE_SIZE, MAX_IMAGE_SIZE, normalizeFiles, readChangedFiles, validFileName, writeInputFiles} from '../lib/files.js';
+import {MAX_FILES, MAX_FILES_TOTAL, MAX_FILE_SIZE, MAX_IMAGE_SIZE, normalizeFiles, readChangedFiles, validFileName, writeInputFiles} from '../lib/files.js';
 
 test('validFileName accepts simple names and rejects paths and special characters', () => {
     assert.equal(validFileName('input.txt'), true);
@@ -36,6 +36,10 @@ test('normalizeFiles validates count, names, duplicates and size', () => {
     assert.equal(normalizeFiles('not-array').ok, false);
     const tooMany = Array.from({length: MAX_FILES + 1}, (_, i) => ({name: `f${i}.txt`, text: ''}));
     assert.equal(normalizeFiles(tooMany).ok, false);
+    assert.equal(normalizeFiles(tooMany.slice(1)).files.length, 14);
+    const full = Array.from({length: MAX_FILES_TOTAL / MAX_FILE_SIZE}, (_, i) => ({name: `g${i}.txt`, text: 'x'.repeat(MAX_FILE_SIZE)}));
+    assert.equal(normalizeFiles(full).ok, true);
+    assert.match(normalizeFiles([...full, {name: 'one.txt', text: 'x'}]).error, /384 KB/);
     assert.equal(normalizeFiles([{name: 'a.txt', text: '1'}, {name: 'a.txt', text: '2'}]).ok, false);
     assert.equal(normalizeFiles([{name: '../a', text: '1'}]).ok, false);
     assert.equal(normalizeFiles([{name: 'big.txt', text: 'x'.repeat(MAX_FILE_SIZE + 1)}]).ok, false);

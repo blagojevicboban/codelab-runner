@@ -162,7 +162,8 @@ at most 256 characters, no NUL): the command line arguments of the program (`arg
 0.36.0 also in Java, JavaScript and TypeScript.
 
 Since 0.10.0, both `POST /run` and WebSocket `/session` (`start`) accept an optional `files` array (`[{name, text}]`,
-up to 5 files of 64 KB each; simple names without folders) placed in the program's writable working folder `/work`
+up to 14 files of 64 KB each and 384 KB together, 5 files before 0.44.0; simple names without folders; `GET /health` tells
+the number in `maxfiles`) placed in the program's writable working folder `/work`
 (while `/box` stays read-only). Regular files created or changed by the program are returned after the run (`files`
 in `POST /run`, `{type: "files", files}` before `exit` in `/session`). For JavaScript, TypeScript and Python the module
 files among them (`.js`, `.mjs`, `.cjs`, `.json`, for TypeScript also `.ts`, `.mts`, `.cts`, and for Python `.py`) are

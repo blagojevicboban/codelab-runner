@@ -83,7 +83,9 @@ test('POST /run with measure, and /health tells it', async() => {
     const server = await startServer({port: 0, host: '127.0.0.1', secret: SECRET});
     const base = `http://127.0.0.1:${server.address().port}`;
     try {
-        assert.equal((await (await fetch(`${base}/health`)).json()).measure, true);
+        const health = await (await fetch(`${base}/health`)).json();
+        assert.equal(health.measure, true);
+        assert.equal(health.maxfiles, 14);
         const body = JSON.stringify({lang: 'c', code: 'int main(void) { return 0; }', measure: {template: '{n}', sizes: [1, 2, 3]}});
         const time = String(Math.floor(Date.now() / 1000));
         const nonce = 'abcdefghijklmnopqrstuvwx';
