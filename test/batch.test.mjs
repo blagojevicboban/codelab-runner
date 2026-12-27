@@ -197,7 +197,13 @@ test('Bash, TypeScript, Go, Rust and R programs run in batch mode when installed
         t.diagnostic('octave not in /usr/bin, skipping octave');
     }
     if (languageAvailable('julia')) {
-        const jl = await post({lang: 'julia', code: 'x = parse(Int, strip(readline()))\nprintln(2 * x)\n', stdin: '21\n'});
+        const program = {lang: 'julia', code: 'x = parse(Int, strip(readline()))\nprintln(2 * x)\n', stdin: '21\n'};
+        let jl = await post(program);
+        if (jl.data.status === 'time') {
+            // The first start of Julia reads its large system image from the disk, too slow on a busy CI machine.
+            t.diagnostic('julia ran out of time at its first start, trying once more');
+            jl = await post(program);
+        }
         assert.deepEqual(timeless(jl.data), {status: 'ok', stdout: '42\n', stderr: '', cmpinfo: ''});
     } else {
         t.diagnostic('julia not in /usr/bin, skipping julia');
