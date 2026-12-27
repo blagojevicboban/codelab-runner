@@ -439,7 +439,7 @@ paused `{type: "step"}` (into calls), `{type: "next"}` (over calls), `{type: "ou
 
 Server to client: `{type: "compiling"}`, `{type: "compile", ok: false, output}`, `{type: "running"}`,
 `{type: "out", data}`, `{type: "err", data}`, `{type: "paused", line, func, vars: [{name, value}], stack: [{func, line,
-vars}]}` (the student's frames, innermost first),
+vars}]}` (the student's frames, innermost first; for Java and C# also `objects`, see below),
 `{type: "exit", status, code, signal}` (status `ok`, `runtime`, `time`,
 `memory`, `toolong` or `stopped`), `{type: "error", message}` (with `reason` when a hook refused the session).
 
@@ -468,6 +468,15 @@ runs it in the sandbox; it launches the program's JVM suspended with the FIFOs o
 program's own classes, values are shown as for C# (collections and maps through their own methods, other JDK classes
 by their name), and conditions and watches are small Java expressions (variables, fields, array elements, method
 calls, arithmetic, comparisons, logic). `CODELAB_JAVA_DEBUG=off` turns Step for Java off.
+
+Since 0.43.0 (tiny_codelab 1.59 or newer), a pause of Java and C# also gives the objects of the program with their identity,
+for the memory view: `objects: {refs: [{name: ref}], heap: {id: {t, k, n, items}}}`, with `refs` in the order of `stack`. A
+`ref` is `{v: text}`, `{r: id}` or `{node}` (a structure of C#), `t` the type, `k` one of `list`, `set`, `dict`, `tuple`,
+`object` and `other`, `n` the length; at most 60 objects with 50 items each, the nearest first. An object keeps its id from
+stop to stop. Java gives them from the debugger. For C#, `csharp-debugger/CodeLabMemory.cs` is compiled into the program
+under Step, and netcoredbg calls it while the program is paused; it reads fields by reflection and runs no methods of the
+program. A variable netcoredbg cannot pass on (a structure, `List<int[]>` or another generic type of arrays) has no `ref`
+and is shown by its value.
 
 Since 0.38.0, a breakpoint (`{line, condition, file}` in `breakpoints` of `start` and in the message `breakpoints`) can have
 `hits`, a number from 1 to 1000000: the program stops there from that pass on, counting only the passes where the

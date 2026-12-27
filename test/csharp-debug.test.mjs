@@ -19,6 +19,7 @@ import {startServer} from '../server.js';
 import {sign} from '../lib/token.js';
 import {debuggerAvailable} from '../lib/sandbox.js';
 import {methodName} from '../lib/csvalues.js';
+import {addCall} from '../lib/csmemory.js';
 
 const WebSocket = globalThis.WebSocket ?? WsClient;
 const SECRET = 'test-secret-of-sixteen-or-more';
@@ -200,4 +201,77 @@ test('C#: hits, stops from the given pass on', {skip}, async() => {
     const never = await debug(FACT, () => [{type: 'continue'}], '4', {step: false, breakpoints: [{line: 7, hits: 50}]});
     assert.equal(never.pauses.length, 0);
     assert.equal(never.exit.status, 'ok');
+});
+
+const OBJECTS = `using System;
+using System.Collections.Generic;
+
+struct Pt { public int X; public List<int> L; }
+
+class Node
+{
+    public int V { get; set; }
+    public Node Next;
+    public override string ToString() { Console.WriteLine("called"); return "Node"; }
+    public void Show(int k)
+    {
+        Console.WriteLine(k);
+    }
+}
+
+class Program
+{
+    static void Main(string[] args)
+    {
+        var a = new List<int> { 1, 2 };
+        var b = a;
+        int[] row = { 5, 6 };
+        int[,] m = { { 1, 2 }, { 3, 4 } };
+        int[][] j = { new[] { 7, 8, 9 }, new[] { 4 }, row };
+        var head = new Node { V = 1 };
+        head.Next = new Node { V = 2, Next = head };
+        var d = new Dictionary<string, List<int>> { ["č\\"x"] = a };
+        var ps = new Pt[] { new Pt { X = 3, L = a } };
+        head.Show(1);
+        a.Add(3);
+        head.Show(2);
+    }
+}
+`;
+
+test('C#: the objects of the program with their identity, for the memory view', {skip}, async() => {
+    const r = await debug(OBJECTS, () => [{type: 'continue'}], '', {step: false, breakpoints: [{line: 13}]});
+    assert.equal(r.pauses.length, 2);
+    // No code of the program runs for the view.
+    assert.equal(r.out, '1\n2\n');
+    const [one, two] = r.pauses.map((p) => ({main: p.objects.refs[1], self: p.objects.refs[0], heap: p.objects.heap, stack: p.stack}));
+    const at = (view, name) => view.heap[view.main[name].r];
+    assert.deepEqual(one.main.args, {v: '{}'});
+    assert.deepEqual(one.main.a, one.main.b);
+    assert.deepEqual(at(one, 'a'), {t: 'List<int>', k: 'list', n: 2, items: [{v: '1'}, {v: '2'}]});
+    assert.deepEqual(at(one, 'j').items[2], one.main.row);
+    assert.deepEqual(at(one, 'm').items.map((item) => item.node.items.map((cell) => cell.v)), [['1', '2'], ['3', '4']]);
+    // The object of the method is the head of the list, which is a circle.
+    assert.deepEqual(one.self.this, one.main.head);
+    const [value, next] = at(one, 'head').items;
+    assert.deepEqual(value, [{v: 'V'}, {v: '1'}]);
+    assert.deepEqual(one.heap[next[1].r].items[1][1], one.main.head);
+    assert.deepEqual(at(one, 'd').items, [[{v: '"č"x"'}, one.main.a]]);
+    assert.deepEqual(at(one, 'ps').items[0].node.items, [[{v: 'X'}, {v: '3'}], [{v: 'L'}, one.main.a]]);
+    // The same objects at the next stop.
+    assert.deepEqual(two.main, one.main);
+    assert.equal(at(two, 'a').n, 3);
+    // The text of an array of arrays (its rows were mixed up before 0.43).
+    assert.equal(one.stack[1].vars.find((v) => v.name === 'j').value, '{{7, 8, 9}, {4}, {5, 6}}');
+});
+
+test('C#: the call that gives a variable to the class of the memory view', () => {
+    assert.equal(addCall('n', 'Node'), 'CodeLabRunner.Memory.Add<Node>(n)');
+    assert.equal(addCall('l', 'System.Collections.Generic.List<int>'),
+        'CodeLabRunner.Memory.Add<System.Collections.Generic.List<int>>(l)');
+    assert.equal(addCall('a', 'int[]'), 'CodeLabRunner.Memory.Array(a)');
+    assert.equal(addCall('g', 'Node[,]'), 'CodeLabRunner.Memory.Add2<Node>(g)');
+    // netcoredbg cannot read an array type in <...>.
+    assert.equal(addCall('q', 'System.Collections.Generic.Queue<int[]>'), null);
+    assert.equal(addCall('a.b()', 'Node'), null);
 });

@@ -212,3 +212,64 @@ test('Java: hits, stops from the given pass on', {skip}, async() => {
     assert.equal(never.pauses.length, 0);
     assert.equal(never.exit.status, 'ok');
 });
+
+const OBJECTS = `import java.util.*;
+
+public class Main {
+    enum Color { RED }
+    static class Node {
+        int v;
+        Node next;
+        Node(int v) { this.v = v; }
+        public String toString() { System.out.println("called"); return "Node"; }
+        void show(int k) {
+            System.out.println(k);
+        }
+    }
+
+    public static void main(String[] args) {
+        List<Integer> a = new ArrayList<>(List.of(1, 2));
+        List<Integer> b = a;
+        int[] row = {5, 6};
+        int[][] m = {{1, 2, 3}, row};
+        List<List<Integer>> adj = List.of(List.of(1), a);
+        Node head = new Node(1);
+        head.next = new Node(2);
+        head.next.next = head;
+        Map<String, List<Integer>> d = new HashMap<>();
+        d.put("č\\"x", a);
+        Set<Integer> s = new TreeSet<>(a);
+        Color c = Color.RED;
+        Object o = head;
+        head.show(1);
+        a.add(3);
+        head.show(2);
+    }
+}
+`;
+
+test('Java: the objects of the program with their identity, for the memory view', {skip}, async() => {
+    const r = await debug(OBJECTS, () => [{type: 'continue'}], '', {step: false, breakpoints: [{line: 11}]});
+    assert.equal(r.pauses.length, 2);
+    // No code of the program runs for the view.
+    assert.equal(r.out, '1\n2\n');
+    const [one, two] = r.pauses.map((p) => ({main: p.objects.refs[1], self: p.objects.refs[0], heap: p.objects.heap}));
+    const at = (view, name) => view.heap[view.main[name].r];
+    assert.deepEqual(one.main.args, {v: '{}'});
+    assert.deepEqual(one.main.a, one.main.b);
+    assert.deepEqual(at(one, 'a'), {t: 'ArrayList', k: 'list', n: 2, items: [{v: '1'}, {v: '2'}]});
+    assert.deepEqual(at(one, 'm').items[1], one.main.row);
+    assert.equal(at(one, 'adj').t, 'List');
+    assert.deepEqual(at(one, 'adj').items[1], one.main.a);
+    assert.deepEqual(one.self.this, one.main.head);
+    assert.deepEqual(one.main.o, one.main.head);
+    const [value, next] = at(one, 'head').items;
+    assert.deepEqual(value, [{v: 'v'}, {v: '1'}]);
+    assert.deepEqual(one.heap[next[1].r].items[1][1], one.main.head);
+    assert.deepEqual(at(one, 'd').items, [[{v: '"č"x"'}, one.main.a]]);
+    assert.equal(at(one, 's').k, 'set');
+    assert.deepEqual(one.main.c, {v: 'RED'});
+    // The same objects at the next stop.
+    assert.deepEqual(two.main, one.main);
+    assert.equal(at(two, 'a').n, 3);
+});

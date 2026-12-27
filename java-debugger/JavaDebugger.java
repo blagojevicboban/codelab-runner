@@ -461,6 +461,8 @@ public final class JavaDebugger {
                 return stackFrames();
             case "-stack-list-variables":
                 return variables(frameOption(args));
+            case "-codelab-memory":
+                return "^done,value=\"" + escape(new Memory().read()) + "\"";
             case "-data-evaluate-expression":
                 return evaluate(frameOption(args), args.isEmpty() ? "" : args.get(args.size() - 1));
             case "-gdb-exit":
@@ -788,6 +790,223 @@ public final class JavaDebugger {
             throw new IllegalArgumentException("No method " + name + " with " + arguments.size() + " arguments.");
         }
         return object.invokeMethod(thread, method, arguments, ObjectReference.INVOKE_SINGLE_THREADED);
+    }
+
+    // ------------------------------------------------------------------ the memory view
+
+    /** The objects given at the stops before: while they are kept here, JDI gives an object the same id again. */
+    private final java.util.Set<ObjectReference> given = new java.util.HashSet<>();
+
+    /**
+     * The objects reached from the variables of the program's frames, nearest first, as the memory view of tiny_codelab
+     * takes them: {"refs": [{name: ref}], "heap": {id: {t: type, k: kind, n: length, items}}}, where a ref is {"v": text}
+     * or {"r": id}.
+     */
+    private final class Memory {
+        private static final int MAX_OBJECTS = 60;
+        private static final int MAX_CELLS = 50;
+        private static final int MAX_SHORT = 60;
+        private final Map<Long, ObjectReference> objects = new LinkedHashMap<>();
+        private final java.util.Set<Value> empty = new java.util.HashSet<>();
+        private final java.util.ArrayDeque<ObjectReference> waiting = new java.util.ArrayDeque<>();
+
+        String read() throws Exception {
+            if (thread == null) {
+                throw new IllegalStateException("The program is not paused.");
+            }
+            if (given.size() > 20000) {
+                given.clear();
+            }
+            // The values of all frames first: a call of a method of a collection makes the frames of JDI invalid.
+            List<Map<String, Value>> frames = new ArrayList<>();
+            List<StackFrame> all = thread.frames();
+            for (int level = 0; level < all.size() && frames.size() < 30; level++) {
+                StackFrame frame = all.get(level);
+                if (!own(frame.location())) {
+                    continue;
+                }
+                Map<String, Value> values = new LinkedHashMap<>();
+                if (frame.thisObject() != null) {
+                    values.put("this", frame.thisObject());
+                }
+                try {
+                    for (Map.Entry<LocalVariable, Value> v : frame.getValues(frame.visibleVariables()).entrySet()) {
+                        // The parameter of main without arguments is no object to look at.
+                        boolean none = v.getKey().isArgument() && v.getValue() instanceof ArrayReference a && a.length() == 0
+                            && frame.location().method().name().equals("main");
+                        values.put(v.getKey().name(), v.getValue());
+                        if (none) {
+                            empty.add(v.getValue());
+                        }
+                    }
+                } catch (AbsentInformationException e) {
+                    // Compiled without -g: no local variables.
+                }
+                frames.add(values);
+            }
+            StringBuilder refs = new StringBuilder();
+            for (Map<String, Value> values : frames) {
+                StringBuilder own = new StringBuilder();
+                for (Map.Entry<String, Value> v : values.entrySet()) {
+                    own.append(own.isEmpty() ? "" : ",").append(json(v.getKey())).append(':')
+                        .append(v.getValue() != null && empty.contains(v.getValue()) ? text("{}") : ref(v.getValue()));
+                }
+                refs.append(refs.isEmpty() ? "{" : ",{").append(own).append('}');
+            }
+            StringBuilder heap = new StringBuilder();
+            while (!waiting.isEmpty()) {
+                ObjectReference object = waiting.poll();
+                heap.append(heap.isEmpty() ? "\"" : ",\"").append(object.uniqueID()).append("\":").append(node(object));
+            }
+            return "{\"refs\":[" + refs + "],\"heap\":{" + heap + "}}";
+        }
+
+        private String text(String s) {
+            return "{\"v\":" + json(s) + "}";
+        }
+
+        private String shorter(String s) {
+            return s.length() > MAX_SHORT ? s.substring(0, MAX_SHORT - 3) + "..." : s;
+        }
+
+        private String name(ObjectReference object) {
+            return "{" + simpleName(object.referenceType().name()) + "}";
+        }
+
+        private String ref(Value value) throws Exception {
+            if (value instanceof StringReference s) {
+                return text('"' + shorter(s.value()) + '"');
+            }
+            if (!(value instanceof ObjectReference object)) {
+                return text(show(value, 0));
+            }
+            Value boxed = boxedValue(object);
+            if (boxed != null) {
+                return text(show(boxed, 0));
+            }
+            String type = object.referenceType().name();
+            if (object.referenceType() instanceof ClassType c) {
+                if (c.isEnum() || c.superclass() != null && c.superclass().isEnum()) {
+                    return text(object.getValue(c.fieldByName("name")) instanceof StringReference s ? s.value() : name(object));
+                }
+                if (type.contains("$$Lambda") || type.contains("/0x")) {
+                    return text("{lambda}");
+                }
+                if (library(type) && implementsType(object, "java.lang.CharSequence")) {
+                    return text(invoke(object, "toString") instanceof StringReference s ? '"' + shorter(s.value()) + '"' : name(object));
+                }
+                // Other classes of the JDK (Scanner, Random) by their name.
+                if (library(type) && collection(object) == null) {
+                    return text(name(object));
+                }
+            }
+            if (!objects.containsKey(object.uniqueID())) {
+                if (objects.size() >= MAX_OBJECTS) {
+                    return text(name(object));
+                }
+                objects.put(object.uniqueID(), object);
+                given.add(object);
+                waiting.add(object);
+            }
+            return "{\"r\":\"" + object.uniqueID() + "\"}";
+        }
+
+        /**
+         * dict, set or list for a collection of the JDK or an object of a class that extends one, else null. Another class
+         * of the program that implements Map or Collection is shown by its fields: its methods are the program's.
+         */
+        private String collection(ObjectReference object) {
+            boolean jdk = false;
+            for (ClassType c = object.referenceType() instanceof ClassType t ? t : null; c != null; c = c.superclass()) {
+                jdk |= library(c.name()) && !c.name().equals("java.lang.Object");
+            }
+            return !jdk ? null : implementsType(object, "java.util.Map") ? "dict" : implementsType(object, "java.util.Set") ? "set"
+                : implementsType(object, "java.util.Collection") ? "list" : null;
+        }
+
+        /** The name of a type; List.of() and the like, whose classes are List12, ListN, Map1 and MapN, by the interface. */
+        private String type(ObjectReference object) {
+            String name = object.referenceType().name();
+            if (name.matches(".*\\$\\d+") && object.referenceType() instanceof ClassType c && c.superclass() != null) {
+                // An anonymous class: by the class or the interface it is made of.
+                name = c.interfaces().isEmpty() ? c.superclass().name() : c.interfaces().get(0).name();
+            }
+            return name.startsWith("java.util.ImmutableCollections$") ? simpleName(name).replaceAll("(12|N|1)$", "") : simpleName(name);
+        }
+
+        private String node(ObjectReference object) {
+            String type = type(object);
+            try {
+                String kind = collection(object);
+                if (object instanceof ArrayReference array) {
+                    return items(type, "list", array);
+                }
+                if ("dict".equals(kind)) {
+                    ArrayReference entries = (ArrayReference) invoke((ObjectReference) invoke(object, "entrySet"), "toArray");
+                    StringBuilder out = new StringBuilder();
+                    for (Value entry : first(entries)) {
+                        ObjectReference e = (ObjectReference) entry;
+                        out.append(out.isEmpty() ? "[" : ",[").append(ref(part(e, "key", "getKey"))).append(',')
+                            .append(ref(part(e, "value", "getValue"))).append(']');
+                    }
+                    return head(type, "dict", entries.length()) + out + "]}";
+                }
+                if (kind != null) {
+                    return items(type, kind, (ArrayReference) invoke(object, "toArray"));
+                }
+                StringBuilder out = new StringBuilder();
+                int total = 0;
+                for (Field f : object.referenceType().allFields()) {
+                    if (f.isStatic() || f.isSynthetic() || library(f.declaringType().name())) {
+                        continue;
+                    }
+                    if (++total <= MAX_CELLS) {
+                        out.append(out.isEmpty() ? "[" : ",[").append(text(f.name())).append(',').append(ref(object.getValue(f)))
+                            .append(']');
+                    }
+                }
+                return head(type, "object", total) + out + "]}";
+            } catch (Exception e) {
+                return head(type, "other", 1) + "{\"v\":\"?\"}]}";
+            }
+        }
+
+        /** The key or the value of an entry: from its field (HashMap, TreeMap), else by the method. */
+        private Value part(ObjectReference entry, String field, String method) throws Exception {
+            Field f = entry.referenceType().fieldByName(field);
+            return f != null ? entry.getValue(f) : invoke(entry, method);
+        }
+
+        private List<Value> first(ArrayReference array) {
+            return array.length() == 0 ? Collections.emptyList() : array.getValues(0, Math.min(array.length(), MAX_CELLS));
+        }
+
+        private String head(String type, String kind, int length) {
+            return "{\"t\":" + json(type) + ",\"k\":\"" + kind + "\",\"n\":" + length + ",\"items\":[";
+        }
+
+        private String items(String type, String kind, ArrayReference array) throws Exception {
+            StringBuilder out = new StringBuilder();
+            for (Value v : first(array)) {
+                out.append(out.isEmpty() ? "" : ",").append(ref(v));
+            }
+            return head(type, kind, array.length()) + out + "]}";
+        }
+
+        /** A JSON string of ASCII letters only. */
+        private String json(String s) {
+            StringBuilder out = new StringBuilder("\"");
+            for (char c : s.toCharArray()) {
+                if (c == '"' || c == '\\') {
+                    out.append('\\').append(c);
+                } else if (c < ' ' || c > '~') {
+                    out.append(String.format("\\u%04x", (int) c));
+                } else {
+                    out.append(c);
+                }
+            }
+            return out.append('"').toString();
+        }
     }
 
     // ------------------------------------------------------------------ expressions of conditions and watches
