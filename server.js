@@ -16,10 +16,11 @@
  * beside the sessions), CODELAB_CPU_SECONDS (10), CODELAB_WALL_SECONDS (300), CODELAB_MAX_OUTPUT (100000),
  * CODELAB_NPROC (0: off), CODELAB_TMP, CODELAB_REQUIRE_NONCE, CODELAB_DEPLOY_SECRET (GitHub webhook, POST /deploy),
  * CODELAB_BATCH_WAIT (30 s a run for grading waits for a place), CODELAB_BATCH_SITE_MAX (places of one site),
- * CODELAB_MEASURE_MAX (2 measurings of the run time at a time).
+ * CODELAB_MEASURE_MAX (2 measurings of the run time at a time), CODELAB_METRICS_TOKEN (switches GET /metrics on).
  *
  * GET /health answers {ok, languages}, and with a signed request (as POST /run, empty body) also the version and the
- * numbers of sessions and runs; WebSocket /session?token=... opens a session (see lib/session.js).
+ * numbers of sessions and runs; GET /metrics is for Prometheus (lib/metrics.js); WebSocket /session?token=... opens a
+ * session (see lib/session.js).
  *
  * @copyright  2026 Boban Blagojević
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -41,6 +42,7 @@ import {Analyzer, cleanRequest, javaAnalyzer} from './lib/analysis.js';
 import {ClangdService} from './lib/clangd.js';
 import {ensureNetcoredbg} from './lib/dotnet.js';
 import {buildJavaDebugger} from './lib/javadebug.js';
+import {Metrics, currentValues, metricsAccess} from './lib/metrics.js';
 import {runWebLabProbes, weblabAvailable} from './lib/weblab.js';
 
 /** Version of the runner (package.json). */
@@ -112,6 +114,9 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
     /** @type {Map<string, number>} open analysis connections by site and user */
     const analysisOpen = new Map();
     let analysisTotal = 0;
+    const metrics = new Metrics();
+    const metricsToken = process.env.CODELAB_METRICS_TOKEN || '';
+    const seconds = (since) => (performance.now() - since) / 1000;
 
     /**
      * A connection of a language service: a token with p = analysis and l = csharp, java, c or cpp, at most userAnalysis per
@@ -125,10 +130,12 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
         const site = String(payload.s || '');
         const auth = authorize ? authorize({type: 'analysis', site, activeSiteSessions: siteOpen.get(site) || 0}) : {ok: true};
         if (!auth.ok) {
+            metrics.count('refused_total', {type: 'analysis', reason: 'quota'});
             return refuse(auth.code === 429 ? 429 : 403, auth.code === 429 ? 'Too Many Requests' : 'Forbidden');
         }
         const who = `${site}/${payload.u}`;
         if (analysisTotal >= maxAnalysis || (analysisOpen.get(who) || 0) >= userAnalysis) {
+            metrics.count('refused_total', {type: 'analysis', reason: 'busy'});
             return refuse(429, 'Too Many Requests');
         }
         analysisTotal++;
@@ -166,6 +173,8 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                     return send({error: 'request'});
                 }
                 const answer = await theAnalyzer.ask(request, payload.l);
+                metrics.count('analysis_requests_total', {language: payload.l, operation: request.op,
+                    result: !answer || answer.error ? 'error' : (answer.busy ? 'busy' : 'ok')});
                 return send(answer ?? {error: 'analyzer'});
             });
             ws.on('close', () => {
@@ -207,6 +216,18 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                 analysisConnections: analysisTotal}
                 : features));
             return;
+        }
+        if (req.method === 'GET' && req.url === '/metrics' && metricsToken) {
+            const code = metricsAccess(req.headers.authorization, metricsToken);
+            if (code !== 200) {
+                res.writeHead(code, code === 401 ? {'WWW-Authenticate': 'Bearer'} : {});
+                return res.end();
+            }
+            const now = await currentValues({version: VERSION, sessions: total, maxSessions,
+                queues: {grading: queue, measure: measureQueue}, analysisConnections: analysisTotal,
+                services: [...new Set(Object.values(analyzers))]});
+            res.writeHead(200, {'Content-Type': 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control': 'no-store'});
+            return res.end(metrics.text(now));
         }
         if (req.method === 'POST' && req.url === '/deploy') {
             // GitHub webhook: pull the new version and restart (lib/deploy.js).
@@ -257,6 +278,7 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                 if (authorize) {
                     const auth = authorize({type: 'batch', site, activeSiteSessions: siteOpen.get(site) || 0});
                     if (!auth.ok) {
+                        metrics.count('refused_total', {type: 'grading', reason: 'quota'});
                         return reply(auth.code || 200, {status: auth.reason || 'quota', stdout: '', stderr: '', cmpinfo: ''});
                     }
                 }
@@ -270,8 +292,14 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                 // are taken, the run waits its site's turn (lib/queue.js), and only then is refused as busy.
                 const gone = new AbortController();
                 res.on('close', () => gone.abort());
+                const type = request?.measure ? 'measure' : 'grading';
+                const asked = performance.now();
                 const release = await (request?.measure ? measureQueue : queue).acquire(site, gone.signal);
+                metrics.time('queue_wait_seconds', {type}, seconds(asked));
                 if (!release) {
+                    if (!gone.signal.aborted) {
+                        metrics.count('refused_total', {type, reason: 'busy'});
+                    }
                     return gone.signal.aborted ? undefined : reply(200, {status: 'busy', stdout: '', stderr: '', cmpinfo: ''});
                 }
                 // The quota is checked again: while the run waited for a place, others of the same site may have used it up.
@@ -279,12 +307,16 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                     const again = authorize({type: 'batch', site, activeSiteSessions: siteOpen.get(site) || 0});
                     if (!again.ok) {
                         release();
+                        metrics.count('refused_total', {type, reason: 'quota'});
                         return reply(again.code || 200, {status: again.reason || 'quota', stdout: '', stderr: '', cmpinfo: ''});
                     }
                 }
                 onRun?.({type: 'batch', site});
                 try {
-                    return reply(200, await (request?.measure ? runMeasure(request) : runBatch(request)));
+                    const started = performance.now();
+                    const result = await (request?.measure ? runMeasure(request) : runBatch(request));
+                    metrics.ran(type, request?.lang, result, seconds(started));
+                    return reply(200, result);
                 } finally {
                     release();
                 }
@@ -333,7 +365,10 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                 }
                 onRun?.({type: 'batch', site});
                 try {
-                    return reply(200, await runWebLabProbes(request));
+                    const started = performance.now();
+                    const result = await runWebLabProbes(request);
+                    metrics.ran('weblab', 'web', {status: result.ok ? 'ok' : 'error'}, seconds(started));
+                    return reply(200, result);
                 } finally {
                     release();
                 }
@@ -374,12 +409,16 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
             return refuse(401, 'Unauthorized');
         }
         const auth = authorize ? authorize({type: 'session', site, activeSiteSessions: siteOpen.get(site) || 0}) : {ok: true};
+        if (!auth.ok) {
+            metrics.count('refused_total', {type: 'session', reason: 'quota'});
+        }
         if (!auth.ok && auth.code === 429) {
             return refuse(429, 'Too Many Requests');
         }
         const who = `${site}/${payload.u}`;
         if (total >= maxSessions || (open.get(who) || 0) >= userSessions ||
             (siteSessions > 0 && (siteOpen.get(site) || 0) >= siteSessions)) {
+            metrics.count('refused_total', {type: 'session', reason: 'busy'});
             return refuse(429, 'Too Many Requests');
         }
         if (!auth.ok) {
@@ -408,8 +447,12 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                     }
                 }
             };
+            const counted = metrics.session();
             const session = new Session(
-                (message) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(message)),
+                (message) => {
+                    counted.sent(message);
+                    return ws.readyState === ws.OPEN && ws.send(JSON.stringify(message));
+                },
                 () => ws.close(),
                 {lang: typeof payload.l === 'string' ? payload.l : null}
             );
@@ -423,6 +466,7 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                 } catch {
                     message = null;
                 }
+                counted.start(message);
                 const handle = () => session.handle(message).catch((e) => {
                     logError('session', e);
                     return session.fail(clientError(e));
@@ -435,6 +479,7 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
             });
             ws.on('close', () => {
                 end();
+                counted.closed();
                 session.stop('stopped');
                 session.dispose();
             });
@@ -453,6 +498,10 @@ if (isMain(import.meta.url, process.argv[1])) {
     process.stdout.write(`CodeLab runner on ${address}:${port}\n`);
     if (!(process.env.CODELAB_ORIGINS || '').trim() && !process.env.CODELAB_NO_ORIGIN_WARNING) {
         process.stdout.write('Warning: CODELAB_ORIGINS is empty, sessions are accepted from any Origin.\n');
+    }
+    const metricsToken = process.env.CODELAB_METRICS_TOKEN || '';
+    if (metricsToken && metricsAccess('', metricsToken) === 404) {
+        process.stdout.write('Warning: CODELAB_METRICS_TOKEN is shorter than 16 characters, GET /metrics stays off.\n');
     }
     // Step for C#: the debugger is fetched once when .NET is there and it is not (C# runs without Step meanwhile).
     ensureNetcoredbg((message) => process.stdout.write(`${message}\n`));

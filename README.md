@@ -258,6 +258,50 @@ sha1 of the site address). With only `CODELAB_SECRETS`, sites that are not liste
 `GET /health` answers `{ok, languages, ...}` (the languages installed on the server); a request signed like a run (empty body) also gets `version`, `sessions`,
 `runs`, `queued` and the `versions` of the languages (as Jobe gives them), which the settings page of tiny_codelab shows.
 
+## Metrics for Prometheus
+
+With `CODELAB_METRICS_TOKEN` in the environment (at least 16 characters, e.g. `openssl rand -hex 24`), `GET /metrics`
+(runner 0.42.0) answers in the text format of [Prometheus](https://prometheus.io) to a request with that bearer token. Use a
+token of its own, not the secret of a site. Without the setting the page does not exist.
+
+```yaml
+scrape_configs:
+  - job_name: codelab-runner
+    scheme: https
+    authorization:
+      credentials: <the token>
+    static_configs:
+      - targets: ['runner.example.org']
+```
+
+| Metric | Labels | What it is |
+|---|---|---|
+| `codelab_sessions`, `codelab_sessions_max` | | open sessions (Run and Step), and the places for them |
+| `codelab_running`, `codelab_queued`, `codelab_places` | `type`: grading, measure | runs going on, waiting for a place, and the places (WebLab checks take those for grading) |
+| `codelab_runs_total` | `type`: session, grading, measure, weblab; `language`; `status` | programs that ended; `time` and `memory` are the ones over their limits |
+| `codelab_refused_total` | `type`, `reason`: busy, quota | requests that got no place |
+| `codelab_run_seconds` | `language` | histogram: time of a graded program, without the compilation |
+| `codelab_grading_seconds` | `language` | histogram: a whole run for grading, with the compilation |
+| `codelab_queue_wait_seconds` | `type` | histogram: wait for a place |
+| `codelab_analysis_connections` | | editors connected to the language services |
+| `codelab_analysis_requests_total` | `language`, `operation`, `result` | requests to the language services |
+| `codelab_analysis_up`, `codelab_analysis_memory_bytes` | `service`: roslyn, java_analyzer, clangd | whether the service runs (it stops when idle), and its memory |
+| `codelab_info`, `process_*` | `version` | the version; memory, CPU time and start of the server itself |
+
+The numbers start from zero when the server restarts, as Prometheus expects. No label names a site, a user or a program.
+A run whose status is `error` could not be made (a wrong request, or a fault of the server). Some questions:
+
+```
+# Mean time of a graded program by language, last hour
+sum by (language) (rate(codelab_run_seconds_sum[1h])) / sum by (language) (rate(codelab_run_seconds_count[1h]))
+# Share of runs over the limit of time or memory
+sum(rate(codelab_runs_total{status=~"time|memory"}[1h])) / sum(rate(codelab_runs_total[1h]))
+# Nine of ten runs waited less than this for a place
+histogram_quantile(0.9, sum by (le) (rate(codelab_queue_wait_seconds_bucket{type="grading"}[15m])))
+```
+
+The load and the memory of the whole machine are the task of `node_exporter`.
+
 ## Building on the server (hooks)
 
 `startServer()` of `server.js` takes optional functions, for a service that keeps its sites somewhere else than in
@@ -380,6 +424,7 @@ git config gpg.format ssh && git config gpg.ssh.allowedSignersFile ~/.config/git
 | `CODELAB_CLANGD` | `clangd` (or `clangd-18`) on the PATH | the C and C++ service, or `off` |
 | `CODELAB_CLANGD_SLOTS`, `CODELAB_CLANGD_TIMEOUT` | 6, 10 | programs kept open by clangd, seconds a request waits |
 | `CODELAB_CLANGD_IDLE_MIN`, `CODELAB_CLANGD_SANDBOX` | 30, 1 | minutes without requests before clangd stops; 0: without bubblewrap |
+| `CODELAB_METRICS_TOKEN` | – | bearer token of `GET /metrics`, at least 16 characters; without it there is no such page |
 | `CODELAB_MAX_ANALYSIS`, `CODELAB_USER_ANALYSIS` | 200, 4 | connections of the language services on the server and of one user |
 
 Each open session is one compiled program and one process (a JVM for Java, Mono for C#). 30 students at once need about
