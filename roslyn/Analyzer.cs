@@ -108,6 +108,7 @@ public sealed class CSharpAnalyzer
             await HandleAsync(new Request {Op = "hover", Code = code, Line = 6, Column = 18}, cancel.Token);
             await HandleAsync(new Request {Op = "signatures", Code = code, Line = 6, Column = 27}, cancel.Token);
             await HandleAsync(new Request {Op = "diagnostics", Code = code}, cancel.Token);
+            await HandleAsync(new Request {Op = "types", Code = code}, cancel.Token);
         } catch (Exception e) {
             Console.Error.WriteLine($"warm up: {e.Message}");
         }
@@ -119,6 +120,7 @@ public sealed class CSharpAnalyzer
         "signatures" => SignaturesAsync(request, cancel),
         "hover" => HoverAsync(request, cancel),
         "diagnostics" => DiagnosticsAsync(request, cancel),
+        "types" => TypesAsync(request, cancel),
         _ => Task.FromResult<object>(new {id = request.Id, error = "request"}),
     };
 
@@ -359,6 +361,65 @@ public sealed class CSharpAnalyzer
             };
         }).ToList();
         return new {id = request.Id, signatures, active, parameter};
+    }
+
+    /// <summary>The types the code leaves out: of var, and of the parameters of lambdas without one.</summary>
+    private async Task<object> TypesAsync(Request request, CancellationToken cancel)
+    {
+        var document = DocumentOf(request);
+        var root = await document.GetSyntaxRootAsync(cancel);
+        var model = await document.GetSemanticModelAsync(cancel);
+        var text = await document.GetTextAsync(cancel);
+        var items = new List<object>();
+        if (root == null || model == null) {
+            return new {id = request.Id, items};
+        }
+        foreach (var node in root.DescendantNodes()) {
+            SyntaxToken? name = node switch {
+                VariableDeclaratorSyntax v when v.Parent is VariableDeclarationSyntax {Type.IsVar: true} => v.Identifier,
+                ForEachStatementSyntax {Type.IsVar: true} f => f.Identifier,
+                SingleVariableDesignationSyntax d when IsVar(d) => d.Identifier,
+                ParameterSyntax {Type: null} p when p.Parent is LambdaExpressionSyntax ||
+                    p.Parent?.Parent is LambdaExpressionSyntax => p.Identifier,
+                _ => null,
+            };
+            if (name == null || name.Value.IsMissing) {
+                continue;
+            }
+            var type = model.GetDeclaredSymbol(node, cancel) switch {
+                ILocalSymbol local => local.Type,
+                IParameterSymbol parameter => parameter.Type,
+                _ => null,
+            };
+            var label = type?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat) ?? "";
+            // Nothing for code with an error: an unknown type would be shown as ? or var.
+            if (type == null || label.Length > 60 || HasError(type)) {
+                continue;
+            }
+            var end = text.Lines.GetLinePosition(name.Value.Span.End);
+            items.Add(new {line = end.Line + 1, column = end.Character + 1, label = ": " + label});
+            if (items.Count >= 300) {
+                break;
+            }
+        }
+        return new {id = request.Id, items};
+    }
+
+    /// <summary>Whether a type has an unknown type inside, as List&lt;Unknown&gt;.</summary>
+    private static bool HasError(ITypeSymbol type) => type switch {
+        IArrayTypeSymbol array => HasError(array.ElementType),
+        INamedTypeSymbol named => named.TypeKind == TypeKind.Error || named.TypeArguments.Any(HasError),
+        _ => type.TypeKind == TypeKind.Error,
+    };
+
+    /// <summary>Whether a name in out var x, var (x, y) or is var x is declared without a type.</summary>
+    private static bool IsVar(SyntaxNode designation)
+    {
+        var parent = designation.Parent;
+        while (parent is VariableDesignationSyntax) {
+            parent = parent.Parent;
+        }
+        return parent is DeclarationExpressionSyntax {Type.IsVar: true} or VarPatternSyntax;
     }
 
     private async Task<object> DiagnosticsAsync(Request request, CancellationToken cancel)

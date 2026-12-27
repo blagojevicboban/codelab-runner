@@ -29,6 +29,7 @@ import com.sun.source.tree.ErroneousTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.ImportTree;
+import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
@@ -163,6 +164,7 @@ public final class JavaAnalyzer {
             handle(Map.of("op", "hover", "code", code, "line", 6L, "column", 15L));
             handle(Map.of("op", "signatures", "code", code, "line", 7L, "column", 28L));
             handle(Map.of("op", "diagnostics", "code", code));
+            handle(Map.of("op", "types", "code", code));
         } catch (Exception e) {
             System.err.println("warm up: " + e);
         }
@@ -175,6 +177,7 @@ public final class JavaAnalyzer {
             case "signatures" -> signatures(request);
             case "hover" -> hover(request);
             case "diagnostics" -> diagnostics(request);
+            case "types" -> types(request);
             default -> new LinkedHashMap<>(Map.of("error", "request"));
         };
     }
@@ -735,6 +738,54 @@ public final class JavaAnalyzer {
         answer.put("endLine", to[0]);
         answer.put("endColumn", to[1]);
         return answer;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Types the code leaves out
+
+    private static final Pattern VAR_BEFORE = Pattern.compile("(?<![\\w$.])var\\s+$");
+
+    /** The types of the variables declared with var and of the parameters of lambdas without a type. */
+    private static Map<String, Object> types(Map<String, Object> request) throws IOException {
+        String code = String.valueOf(request.getOrDefault("code", ""));
+        Unit u = analyze(request, code);
+        SourcePositions sp = u.trees.getSourcePositions();
+        List<Object> items = new ArrayList<>();
+        scan(u.main, (path) -> {
+            if (!(path.getLeaf() instanceof VariableTree v) || items.size() >= 300) {
+                return true;
+            }
+            long s = sp.getStartPosition(u.main, v);
+            long e = sp.getEndPosition(u.main, v);
+            String name = v.getName().toString();
+            int at = s < 0 || name.isEmpty() ? -1 : findWord(code, name, (int) s, (int) Math.max(e, s + name.length()));
+            if (at < 0) {
+                return true;
+            }
+            boolean lambda = path.getParentPath().getLeaf() instanceof LambdaExpressionTree l && l.getParameters().contains(v);
+            if (!(lambda && at == s) && !VAR_BEFORE.matcher(code.substring(Math.max(0, at - 40), at)).find()) {
+                return true;
+            }
+            Element element = u.trees.getElement(path);
+            String type = element == null || element.asType().getKind() == TypeKind.ERROR ? "" : typeOf(element.asType());
+            // A # is in the names the compiler gives to types that cannot be written.
+            if (!type.isEmpty() && type.length() <= 60 && type.indexOf('#') < 0 && !hasError(element.asType())) {
+                int[] end = position(code, at + name.length());
+                items.add(new LinkedHashMap<>(Map.of("line", end[0], "column", end[1], "label", ": " + type.replace(",", ", "))));
+            }
+            return true;
+        });
+        return new LinkedHashMap<>(Map.of("items", items));
+    }
+
+    /** Whether a type has an unknown type inside, as List<Unknown>. */
+    private static boolean hasError(TypeMirror type) {
+        return switch (type.getKind()) {
+            case ERROR -> true;
+            case ARRAY -> hasError(((ArrayType) type).getComponentType());
+            case DECLARED -> ((DeclaredType) type).getTypeArguments().stream().anyMatch(JavaAnalyzer::hasError);
+            default -> false;
+        };
     }
 
     private static int findWord(String code, String word, int from, int to) {

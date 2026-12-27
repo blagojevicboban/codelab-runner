@@ -55,3 +55,15 @@ test('errors as C# 7.3, in the culture asked for, with the other files', {skip},
     const files = [{name: 'Helper.cs', code: 'class Helper\n{\n    public static int Twice(int n) { return 2 * n; }\n}\n'}];
     assert.deepEqual((await ask({op: 'diagnostics', code: helper, files})).items, []);
 });
+
+test('types the code leaves out: var, foreach, out var, tuples and lambdas; none for an error or a written type', {skip}, async() => {
+    const body = ['var list = new List<int>();', 'int written = 1;', 'foreach (var x in list) { }',
+        'var words = new Dictionary<string, List<double>>();', 'int.TryParse("5", out var number);',
+        'Func<int, string, bool> f = (a, b) => a > 0;', 'var (q, r) = (1.5, "x");', 'var bad = Missing();',
+        'var worse = new List<Missing>();', 'Func<int, int> g = (int c) => c;'];
+    const program = `using System;\nusing System.Collections.Generic;\nclass P { static void Main() {\n${body.join('\n')}\n} }\n`;
+    const {items} = await ask({op: 'types', code: program});
+    assert.deepEqual(items.map((i) => `${i.line - 3}${i.label}`), ['1: List<int>', '3: int', '4: Dictionary<string, List<double>>',
+        '5: int', '6: int', '6: string', '7: double', '7: string']);
+    assert.equal(items[0].column, 'var list'.length + 1);
+});

@@ -123,6 +123,11 @@ the parsed headers of an open file, so the runner keeps up to `CODELAB_CLANGD_SL
 100 to 300 MB per open program, and stops after `CODELAB_CLANGD_IDLE_MIN` minutes without requests. Its messages are in
 English; the tooltips show the comments of the glibc and libstdc++ headers.
 
+The operation `types` (runner 0.41.0, tiny_codelab 1.58 or newer) gives the types a program leaves out, for the hints in
+the code: `{items: [{line, column, label}]}`, counted from 1, with the place after the name and a label such as
+`: List<int>`. It covers `var` in C# and Java, `auto` in C and C++ and the parameters of lambdas without a type. A type
+with an error in it, or longer than 60 characters, is left out.
+
 ```sh
 sudo apt-get install --no-install-recommends clangd
 ```

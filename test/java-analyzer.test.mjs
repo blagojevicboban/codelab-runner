@@ -66,3 +66,15 @@ test('errors in the culture asked for, with the main file named after its public
         const files = [{name: 'Helper.java', code: 'class Helper {\n    static int twice(int n) { return 2 * n; }\n}\n'}];
         assert.deepEqual((await ask({op: 'diagnostics', code: helper, files})).items, []);
     });
+
+test('types the code leaves out: var and lambdas; none for an error or a written type', {skip}, async() => {
+    const body = ['var list = new ArrayList<Integer>();', 'int written = 1;', 'for (var x : list) { }',
+        'final var words = new HashMap<String, List<Double>>();', 'java.util.function.BinaryOperator<Integer> f = (a, b) -> a + b;',
+        'list.forEach(e -> { });', 'var bad = missing();', 'java.util.function.BinaryOperator<Integer> g = (Integer c, Integer d) -> c;',
+        'var array = new int[3];'];
+    const program = `import java.util.*;\npublic class Main {\npublic static void main(String[] args) {\n${body.join('\n')}\n}\n}\n`;
+    const {items} = await ask({op: 'types', code: program});
+    assert.deepEqual(items.map((i) => `${i.line - 3}${i.label}`), ['1: ArrayList<Integer>', '3: Integer',
+        '4: HashMap<String, List<Double>>', '5: Integer', '5: Integer', '6: Integer', '9: int[]']);
+    assert.equal(items[0].column, 'var list'.length + 1);
+});

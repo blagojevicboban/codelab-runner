@@ -96,3 +96,13 @@ test('C: names in scope, printf signature, format warning, the standard, other f
     assert.deepEqual((await ask({op: 'diagnostics', code: scanf, compiler: 'msvc'}, 'c')).items
         .filter((e) => e.severity === 'error'), []);
 });
+
+test('types of auto in C++, not of what is written and not the names of parameters', {skip}, async() => {
+    const body = ['auto n = 5;', 'vector<int> v = {1, 2};', 'for (auto x : v) { }', 'map<string, int> m;', 'auto it = m.find("a");',
+        'auto add = [](int a, int b) { return a + b; };', 'n = add(1, 2);', 'for (auto& [key, value] : m) { }', 'auto bad = missing();'];
+    const code = `#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n${body.join('\n')}\n}\n`;
+    const {items} = await ask({op: 'types', code}, 'cpp');
+    assert.deepEqual(items.slice(0, 2), [{line: 4, column: 7, label: ': int'}, {line: 6, column: 12, label: ': int'}]);
+    assert.deepEqual(items.map((i) => i.line), [4, 6, 8, 11, 11], JSON.stringify(items));
+    assert.deepEqual((await ask({op: 'types', code: 'int main(void) { int n = 5; return n; }\n'}, 'c')).items, []);
+});
