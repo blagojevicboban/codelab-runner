@@ -236,7 +236,7 @@ test('JavaScript: Step through function calls, variables and call stack', {skip}
 test('JavaScript: breakpoints with condition and Watch expressions', {skip}, async() => {
     const r = await debug(FACT, (p) => {
         if (p.line === 2) {
-            return [{type: 'watch', expressions: ['n * 10']}];
+            return [{type: 'watches', expressions: ['n * 10']}];
         }
         return [{type: 'continue'}];
     }, '', {step: false, breakpoints: [{line: 2, condition: 'n === 2'}]});
@@ -247,4 +247,17 @@ test('JavaScript: breakpoints with condition and Watch expressions', {skip}, asy
     assert.equal(r.watches[0][0].value, '20');
     assert.equal(r.out, '3! = 6\n');
     assert.equal(r.exit.status, 'ok');
+});
+
+test('JavaScript and TypeScript: command line arguments reach process.argv exactly as in Run', {skip}, async() => {
+    const args = ['a b', '', 'say "hi"', "it's", '$HOME \\ *', '--version', 'čaša', 'tab\tand\nline'];
+    for (const [lang, code] of [['javascript', 'const a = process.argv.slice(2);\nconsole.log(JSON.stringify(a));\n'],
+        ['typescript', 'const a: string[] = process.argv.slice(2);\nconsole.log(JSON.stringify(a));\n']]) {
+        const run = await debug(code, () => [], '', {lang, args, debug: false});
+        assert.equal(run.out, `${JSON.stringify(args)}\n`, lang);
+        const r = await debug(code, () => [{type: 'continue'}], '', {lang, args});
+        assert.equal(r.out, run.out, lang);
+        assert.ok(r.pauses.length >= 1, lang);
+        assert.equal(r.exit.status, 'ok', lang);
+    }
 });

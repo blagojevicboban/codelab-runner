@@ -12,16 +12,18 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 import {spawn} from 'node:child_process';
-import {createReadStream, createWriteStream} from 'node:fs';
+import {createWriteStream, openSync} from 'node:fs';
+import {Socket} from 'node:net';
 import {basename, join} from 'node:path';
 import {createInterface} from 'node:readline';
 
 const scriptPath = process.argv[2];
 const boxDir = process.argv[3] || '/box';
 const heapMb = Number(process.argv[4] || 256);
+const programArgs = process.argv.slice(5);
 
 if (!scriptPath) {
-    process.stderr.write('usage: NodeDebugger.mjs /box/prog.js [/box] [heapMb]\n');
+    process.stderr.write('usage: NodeDebugger.mjs /box/prog.js [/box] [heapMb] [arguments of the program...]\n');
     process.exit(2);
 }
 
@@ -152,6 +154,11 @@ const handlePaused = async(params) => {
     if (!frames.length) {
         // Paused in Node internal wrapper: step/resume into user code.
         cdp('Debugger.resume').catch(() => undefined);
+        return;
+    }
+    if (frames[0].raw !== callFrames[0]) {
+        // Step into console.log and the like went into Node's own code: back out to the student's line.
+        cdp('Debugger.stepOut').catch(() => undefined);
         return;
     }
     pausedOnce = true;
@@ -381,11 +388,14 @@ const child = spawn(process.execPath, [
     `--max-old-space-size=${heapMb}`,
     '--inspect-brk=127.0.0.1:0',
     scriptPath,
+    ...programArgs,
 ], {stdio: ['pipe', 'pipe', 'pipe']});
 
-const inStream = createReadStream(join(boxDir, 'in.fifo'));
 const outStream = createWriteStream(join(boxDir, 'out.fifo'));
 const errStream = createWriteStream(join(boxDir, 'err.fifo'));
+// Read as a socket (polled), not as a file: a file is read by a thread of the pool, which waits for input as long as the
+// session keeps the FIFO open, and process.exit() waits for that thread, so a finished program would not end the session.
+const inStream = new Socket({fd: openSync(join(boxDir, 'in.fifo'), 'r'), readable: true, writable: false});
 inStream.on('error', () => undefined);
 outStream.on('error', () => undefined);
 errStream.on('error', () => undefined);

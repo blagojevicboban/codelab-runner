@@ -58,7 +58,7 @@ import java.util.Map;
 /**
  * Step for Java in the CodeLab runner: a debugger on the Java Debug Interface that speaks the part of gdb's machine
  * interface (MI) the runner uses for C and C++, so lib/session.js drives it the same way. It launches the program
- * (java -cp /box Main) suspended, gives it /box/in.fifo, /box/out.fifo and /box/err.fifo, and answers on stdin and
+ * (java -cp /box Main arguments...) suspended, gives it /box/in.fifo, /box/out.fifo and /box/err.fifo, and answers on stdin and
  * stdout:
  *   -break-insert [-t] [-c "condition"] File.java:line | -break-insert -t main,  -break-delete n...,
  *   -exec-run, -exec-step, -exec-next, -exec-finish, -exec-continue,
@@ -116,22 +116,41 @@ public final class JavaDebugger {
 
     public static void main(String[] args) throws Exception {
         if (args.length < 1) {
-            System.err.println("usage: JavaDebugger MainClass [box folder] [options of the program's JVM]");
+            System.err.println("usage: JavaDebugger MainClass [box folder] [options of the program's JVM] [arguments of the program...]");
             System.exit(2);
         }
         String box = args.length > 1 ? args[1] : "/box";
         String options = args.length > 2 ? args[2] : "";
         JavaDebugger debugger = new JavaDebugger(args[0], box);
-        debugger.launch(options);
+        debugger.launch(options, args.length > 3 ? List.of(args).subList(3, args.length) : List.of());
         debugger.commands();
     }
 
     // ------------------------------------------------------------------ launching
 
-    private void launch(String options) throws Exception {
+    /**
+     * A character that is in none of the arguments: the connector splits its command line at spaces, keeps the text
+     * between two quote characters whole and knows no escape for the quote character itself.
+     */
+    private static char quoteFor(List<String> programArgs) {
+        String all = String.join("", programArgs);
+        char quote = '"';
+        for (char c = 1; all.indexOf(quote) >= 0; c++) {
+            quote = Character.isWhitespace(c) ? '"' : c;
+        }
+        return quote;
+    }
+
+    private void launch(String options, List<String> programArgs) throws Exception {
         LaunchingConnector connector = Bootstrap.virtualMachineManager().defaultConnector();
         Map<String, Connector.Argument> arguments = connector.defaultArguments();
-        arguments.get("main").setValue("-cp " + box + " " + mainClass);
+        char quote = quoteFor(programArgs);
+        StringBuilder main = new StringBuilder("-cp " + box + " " + mainClass);
+        for (String arg : programArgs) {
+            main.append(' ').append(quote).append(arg).append(quote);
+        }
+        arguments.get("quote").setValue(String.valueOf(quote));
+        arguments.get("main").setValue(main.toString());
         arguments.get("options").setValue(options);
         arguments.get("suspend").setValue("true");
         vm = connector.launch(arguments);

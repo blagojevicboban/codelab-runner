@@ -153,7 +153,8 @@ for SQL. Clients that do not know the field can ignore it: nothing else in the a
 
 Since 0.34.0, both `POST /run` and WebSocket `/session` (`start`) accept an optional `args` array of strings (at most 16, each
 at most 256 characters, no NUL): the command line arguments of the program (`argv` in C and C++, `args` in Java and C#,
-`sys.argv` in Python, and so on). SQL takes none. Step passes them in C, C++ and C#; Java and JavaScript steps run without.
+`sys.argv` in Python, and so on). SQL takes none. Step passes them in C, C++ and C#, and since
+0.36.0 also in Java, JavaScript and TypeScript.
 
 Since 0.10.0, both `POST /run` and WebSocket `/session` (`start`) accept an optional `files` array (`[{name, text}]`,
 up to 5 files of 64 KB each; simple names without folders) placed in the program's writable working folder `/work`

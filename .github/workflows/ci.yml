@@ -34,6 +34,13 @@ jobs:
           sudo systemctl start mariadb
           sudo bash deploy/mariadb-admin.sh ci-password-of-the-runner >/dev/null
       - run: npm ci
+      # Programs run with /usr/bin/node. Ubuntu's Node 18 has no WebSocket, so the tests of Step for JavaScript and
+      # TypeScript would be skipped; as on the server, /usr/bin/node is Node 22 here.
+      - name: Node 22 for the programs
+        if: matrix.node == '22'
+        run: |
+          sudo install -m 755 "$(command -v node)" /usr/bin/node
+          /usr/bin/node --version
       # Grading of HTML/CSS/JS (lang web): jsdom from vendor/jsdom/package-lock.json.
       - name: jsdom
         run: bash deploy/jsdom.sh

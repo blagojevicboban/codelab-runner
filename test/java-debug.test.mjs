@@ -176,3 +176,15 @@ test('Java: a compile error is reported as for Run', {skip}, async() => {
     assert.equal(r.exit.type, 'compile');
     assert.match(r.exit.output, /incompatible types/);
 });
+
+test('Java: command line arguments reach main exactly as in Run', {skip}, async() => {
+    const code = 'public class Main {\n    public static void main(String[] args) {\n' +
+        '        System.out.println(args.length + ":" + String.join("|", args));\n    }\n}\n';
+    const args = ['a b', '', 'say "hi"', "it's", '$HOME \\ *', '-version', 'čaša', 'tab\tand\nline', '\u0001'];
+    const run = await debug(code, () => [], '', {args, debug: false});
+    assert.equal(run.out, `9:${args.join('|')}\n`);
+    const r = await debug(code, () => [{type: 'continue'}], '', {args});
+    assert.equal(r.out, run.out);
+    assert.equal(r.pauses[0].line, 3);
+    assert.equal(r.exit.status, 'ok');
+});
