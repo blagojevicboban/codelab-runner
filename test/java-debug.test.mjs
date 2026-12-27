@@ -202,3 +202,13 @@ test('Java: command line arguments reach main exactly as in Run', {skip}, async(
     assert.equal(r.pauses[0].line, 3);
     assert.equal(r.exit.status, 'ok');
 });
+
+test('Java: hits, stops from the given pass on', {skip}, async() => {
+    const r = await debug(FACT, () => [{type: 'continue'}], '4', {step: false, breakpoints: [{line: 5, hits: 3}]});
+    assert.equal(r.pauses[0].vars.find((v) => v.name === 'n').value, '2');
+    assert.equal(r.out, '4! = 24\n');
+    const never = await debug(FACT, () => [{type: 'continue'}], '4',
+        {step: false, breakpoints: [{line: 5, condition: 'n > 2', hits: 3}]});
+    assert.equal(never.pauses.length, 0);
+    assert.equal(never.exit.status, 'ok');
+});

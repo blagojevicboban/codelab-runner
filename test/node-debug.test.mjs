@@ -261,3 +261,13 @@ test('JavaScript and TypeScript: command line arguments reach process.argv exact
         assert.equal(r.exit.status, 'ok', lang);
     }
 });
+
+test('JavaScript: hits, stops from the given pass on', {skip}, async() => {
+    const code = 'let s = 0;\nfor (let i = 1; i <= 6; i++) {\n    s += i;\n}\nconsole.log(s);\n';
+    const r = await debug(code, () => [{type: 'continue'}], '', {step: false, breakpoints: [{line: 3, hits: 5}]});
+    assert.deepEqual(r.pauses.map((p) => p.vars.find((v) => v.name === 'i')?.value), ['5', '6']);
+    assert.equal(r.out, '21\n');
+    const even = await debug(code, () => [{type: 'continue'}], '',
+        {step: false, breakpoints: [{line: 3, condition: 'i % 2 === 0', hits: 3}]});
+    assert.deepEqual(even.pauses.map((p) => p.vars.find((v) => v.name === 'i')?.value), ['6']);
+});

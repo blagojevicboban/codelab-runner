@@ -404,6 +404,10 @@ program's own classes, values are shown as for C# (collections and maps through 
 by their name), and conditions and watches are small Java expressions (variables, fields, array elements, method
 calls, arithmetic, comparisons, logic). `CODELAB_JAVA_DEBUG=off` turns Step for Java off.
 
+Since 0.38.0, a breakpoint (`{line, condition, file}` in `breakpoints` of `start` and in the message `breakpoints`) can have
+`hits`, a number from 1 to 1000000: the program stops there from that pass on, counting only the passes where the
+condition holds. A breakpoint that stays the same in a new list keeps its count.
+
 ## Tests
 
 ```sh

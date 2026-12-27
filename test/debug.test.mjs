@@ -330,3 +330,31 @@ test('command line arguments reach main under gdb', async() => {
     assert.equal(r.out, "3:it's here\n");
     assert.equal(r.exit.status, 'ok');
 });
+
+const PASSES = '#include <stdio.h>\n' +
+    'int main(void)\n' +
+    '{\n' +
+    '    int s = 0;\n' +
+    '    for (int i = 1; i <= 10; i++) {\n' +
+    '        s += i;\n' +
+    '    }\n' +
+    '    printf("%d\\n", s);\n' +
+    '    return 0;\n' +
+    '}\n';
+const valuesOf = (r, name) => r.pauses.map((p) => p.vars.find((v) => v.name === name)?.value);
+
+test('hits: stops from the given pass on, and only passes where the condition holds count', async() => {
+    const r = await debug('c', PASSES, () => [{type: 'continue'}], '', {step: false, breakpoints: [{line: 6, hits: 8}]});
+    assert.deepEqual(valuesOf(r, 'i'), ['8', '9', '10']);
+    assert.equal(r.out, '55\n');
+    const even = await debug('c', PASSES, () => [{type: 'continue'}], '',
+        {step: false, breakpoints: [{line: 6, condition: 'i % 2 == 0', hits: 4}]});
+    assert.deepEqual(valuesOf(even, 'i'), ['8', '10']);
+});
+
+test('hits: another breakpoint set while paused does not start the count again', async() => {
+    const lines = [{line: 6, hits: 9}];
+    const r = await debug('c', PASSES, (p, n) => (n === 0 ? [{type: 'breakpoints', lines: [...lines, 8]}, {type: 'continue'}]
+        : [{type: 'continue'}]), '', {step: false, breakpoints: lines});
+    assert.deepEqual(r.pauses.map((p) => p.line), [6, 6, 8]);
+});

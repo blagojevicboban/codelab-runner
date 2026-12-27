@@ -60,7 +60,7 @@ import java.util.Map;
  * interface (MI) the runner uses for C and C++, so lib/session.js drives it the same way. It launches the program
  * (java -cp /box Main arguments...) suspended, gives it /box/in.fifo, /box/out.fifo and /box/err.fifo, and answers on stdin and
  * stdout:
- *   -break-insert [-t] [-c "condition"] File.java:line | -break-insert -t main,  -break-delete n...,
+ *   -break-insert [-t] [-i passes to skip] [-c "condition"] File.java:line | -break-insert -t main,  -break-delete n...,
  *   -exec-run, -exec-step, -exec-next, -exec-finish, -exec-continue,
  *   -stack-list-frames, -stack-list-variables --frame n, -data-evaluate-expression --frame n "expression", -gdb-exit
  * with ^done / ^error / ^running results and *stopped records (reason breakpoint-hit, end-stepping-range or exited with
@@ -97,6 +97,8 @@ public final class JavaDebugger {
         final String condition;
         final boolean temporary;
         final boolean main;
+        /** Passes (where the condition holds) that do not stop yet. */
+        int ignore;
         final List<BreakpointRequest> requests = new ArrayList<>();
 
         Breakpoint(String file, int line, String condition, boolean temporary, boolean main) {
@@ -253,6 +255,10 @@ public final class JavaDebugger {
                 // A condition that cannot be evaluated stops, so the student sees where.
             }
         }
+        if (bp.ignore > 0) {
+            bp.ignore--;
+            return false;
+        }
         if (bp.temporary) {
             remove(bp);
         }
@@ -330,12 +336,19 @@ public final class JavaDebugger {
         boolean temporary = false;
         String condition = "";
         String where = "";
+        int ignore = 0;
         for (int i = 0; i < args.size(); i++) {
             String a = args.get(i);
             if (a.equals("-t")) {
                 temporary = true;
             } else if (a.equals("-c") && i + 1 < args.size()) {
                 condition = args.get(++i);
+            } else if (a.equals("-i") && i + 1 < args.size()) {
+                try {
+                    ignore = Integer.parseInt(args.get(++i));
+                } catch (NumberFormatException e) {
+                    return "^error,msg=\"No number of passes.\"";
+                }
             } else {
                 where = a;
             }
@@ -358,6 +371,7 @@ public final class JavaDebugger {
             }
             bp = new Breakpoint(file, line, condition, temporary, false);
         }
+        bp.ignore = ignore;
         int number = nextBreakpoint++;
         breakpoints.put(number, bp);
         for (ReferenceType type : vm.allClasses()) {

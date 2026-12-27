@@ -239,8 +239,11 @@ const handleCommand = async(line) => {
                 return;
             }
             let condition = '';
-            let target = rest;
-            const cm = /-c\s+"((?:[^"\\]|\\.)*)"\s+(.*)$/.exec(rest);
+            // -i n: the first n passes (where the condition holds) do not stop.
+            const im = /^-i\s+(\d+)\s+(.*)$/.exec(rest);
+            const plain = im ? im[2] : rest;
+            let target = plain;
+            const cm = /-c\s+"((?:[^"\\]|\\.)*)"\s+(.*)$/.exec(plain);
             if (cm) {
                 condition = unescapeQuoted(cm[1]);
                 target = cm[2].trim();
@@ -253,6 +256,11 @@ const handleCommand = async(line) => {
             const file = lm[1] ? (lm[1].startsWith('/') ? lm[1] : join(boxDir, lm[1])) : scriptPath;
             const lineNum = Math.max(1, Number(lm[2]));
             const id = nextBp++;
+            if (im) {
+                // The inspector has no count: the condition counts, under a symbol the program does not see.
+                const count = `globalThis[Symbol.for('codelab.pass.${id}')]`;
+                condition = `(${condition || 'true'}\n) && (${count} = (${count} || 0) + 1) > ${im[1]}`;
+            }
             const res = await cdp('Debugger.setBreakpointByUrl', {
                 lineNumber: lineNum - 1,
                 urlRegex: `(?:file://)?${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
