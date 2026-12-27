@@ -186,6 +186,16 @@ Since 0.39.0, a run for grading of C or C++ with `warnings: true` only compiles 
 and runs nothing. The answer has `status: "ok"` and the messages of the compiler in `warnings` (an empty text when there
 are none), or `compile` with `cmpinfo`. Nothing is linked, so a function without `main` can be checked too.
 
+Since 0.40.0, `POST /run` with `measure: {template, sizes}` measures how the run time grows with the size of the input
+(the Complexity chart of tiny_codelab), in every language but SQL. The program is compiled once and run for each size `n`
+(at most 12, from the smallest), with an input made here from the template: `{n}` is the size, `{random}` gives n random
+numbers from 1 to 1000 (the same every time), `{sorted}` and `{reversed}` the same numbers in order. The answer has
+`status: "ok"` and `points`, a list of `{n, status, time}`: `ok` with the seconds of the shortest of up to five runs (the
+start of the runtime included), `time` (longer than 6 s), `memory`, `runtime` (with `stderr`), `toolarge` (an input over
+8 MB) or `skipped`, once a size took 1.5 s or failed, or after 25 s in all. The output of the program is thrown away. At most
+`CODELAB_MEASURE_MAX` programs are measured at once, in places of their own beside the runs for grading; others wait up to
+30 s and are then answered `busy`. `GET /health` reports `measure: true`.
+
 Since 0.16.0, runs for grading work **as on Jobe** (`compat: "jobe"`, the default), so that a program gets the same
 mark on both servers, also when tiny_codelab's Automatic mode turns to the runner because Jobe does not answer:
 
@@ -340,6 +350,7 @@ git config gpg.format ssh && git config gpg.ssh.allowedSignersFile ~/.config/git
 | `CODELAB_SITE_SESSIONS` | 0 | programs running at once for one site (0: no limit), so one site cannot fill `CODELAB_MAX_SESSIONS` |
 | `CODELAB_BATCH_MAX` | 10 | runs for grading (`POST /run`) at once, beside the sessions |
 | `CODELAB_BATCH_WAIT` | 30 | seconds a run for grading waits for a place before it is answered `busy` (0: no waiting) |
+| `CODELAB_MEASURE_MAX` | 2 | measurings of the run time (`measure`) at once, beside the runs for grading |
 | `CODELAB_BATCH_SITE_MAX` | `CODELAB_BATCH_MAX` | places of one site, so that a regrade on one site leaves places for the others |
 | `CODELAB_RUN_BODY_MB` | 8 | largest run for grading (program and input; tests of contest problems have inputs of megabytes) |
 | `CODELAB_BATCH_OUTPUT_MB` | 4 | largest output of a run for grading (sessions keep `CODELAB_MAX_OUTPUT`) |

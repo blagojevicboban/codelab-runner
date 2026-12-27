@@ -15,7 +15,8 @@
  * allows any), CODELAB_MAX_SESSIONS (30), CODELAB_USER_SESSIONS (2), CODELAB_SITE_SESSIONS (0: no limit), CODELAB_BATCH_MAX (10 runs for grading at a time,
  * beside the sessions), CODELAB_CPU_SECONDS (10), CODELAB_WALL_SECONDS (300), CODELAB_MAX_OUTPUT (100000),
  * CODELAB_NPROC (0: off), CODELAB_TMP, CODELAB_REQUIRE_NONCE, CODELAB_DEPLOY_SECRET (GitHub webhook, POST /deploy),
- * CODELAB_BATCH_WAIT (30 s a run for grading waits for a place), CODELAB_BATCH_SITE_MAX (places of one site).
+ * CODELAB_BATCH_WAIT (30 s a run for grading waits for a place), CODELAB_BATCH_SITE_MAX (places of one site),
+ * CODELAB_MEASURE_MAX (2 measurings of the run time at a time).
  *
  * GET /health answers {ok, languages}, and with a signed request (as POST /run, empty body) also the version and the
  * numbers of sessions and runs; WebSocket /session?token=... opens a session (see lib/session.js).
@@ -33,6 +34,7 @@ import {Session} from './lib/session.js';
 import {NonceList, Secrets, TokenChecker} from './lib/token.js';
 import {BatchQueue} from './lib/queue.js';
 import {COMPAT, runBatch, signedRequest} from './lib/batch.js';
+import {runMeasure} from './lib/measure.js';
 import {handleDeploy} from './lib/deploy.js';
 import {clientError, logError} from './lib/errors.js';
 import {Analyzer, cleanRequest, javaAnalyzer} from './lib/analysis.js';
@@ -91,6 +93,9 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
     const batchMax = Number(process.env.CODELAB_BATCH_MAX || 10);
     const queue = new BatchQueue({max: batchMax, siteMax: Number(process.env.CODELAB_BATCH_SITE_MAX || batchMax),
         waitMs: Number(process.env.CODELAB_BATCH_WAIT ?? 30) * 1000});
+    // Measuring the run time (lib/measure.js) takes many seconds: it has places of its own, so grading does not wait for
+    // it, and only a few, so the times are not spoiled by other measurings.
+    const measureQueue = new BatchQueue({max: Number(process.env.CODELAB_MEASURE_MAX || 2)});
     /** @type {Map<string, number>} open sessions by site and user */
     const open = new Map();
     /** @type {Map<string, number>} open sessions by site */
@@ -195,7 +200,7 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
             // NPM packages of JavaScript and TypeScript with their versions (vendor/npm), runner 0.33.0.
             const packages = languages.includes('javascript') ? npmPackages() : {};
             const weblab = weblabAvailable();
-            const features = {ok: true, languages, analysis, debug, sqltxn, sqlaccounts, packages, weblab};
+            const features = {ok: true, languages, analysis, debug, sqltxn, sqlaccounts, packages, weblab, measure: true};
             res.end(JSON.stringify(signed ? {...features, version: VERSION, sessions: total,
                 runs: queue.running, queued: queue.queued,
                 versions: Object.fromEntries(languages.map((lang) => [lang, all[lang] || ''])), compilers, compat: COMPAT,
@@ -265,7 +270,7 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                 // are taken, the run waits its site's turn (lib/queue.js), and only then is refused as busy.
                 const gone = new AbortController();
                 res.on('close', () => gone.abort());
-                const release = await queue.acquire(site, gone.signal);
+                const release = await (request?.measure ? measureQueue : queue).acquire(site, gone.signal);
                 if (!release) {
                     return gone.signal.aborted ? undefined : reply(200, {status: 'busy', stdout: '', stderr: '', cmpinfo: ''});
                 }
@@ -279,7 +284,7 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                 }
                 onRun?.({type: 'batch', site});
                 try {
-                    return reply(200, await runBatch(request));
+                    return reply(200, await (request?.measure ? runMeasure(request) : runBatch(request)));
                 } finally {
                     release();
                 }
