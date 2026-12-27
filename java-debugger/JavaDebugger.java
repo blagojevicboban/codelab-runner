@@ -82,6 +82,8 @@ public final class JavaDebugger {
     private final PrintStream mi;
     private final String mainClass;
     private final String box;
+    /** See sources(). */
+    private Map<String, String> sources;
     private VirtualMachine vm;
     private Process process;
     private ThreadReference thread;
@@ -316,7 +318,7 @@ public final class JavaDebugger {
                     }
                 }
             } else {
-                if (!bp.file.equals(type.sourceName())) {
+                if (!bp.file.equals(pathOf(type))) {
                     return;
                 }
                 locations = type.locationsOfLine(bp.line);
@@ -362,7 +364,9 @@ public final class JavaDebugger {
                 return "^error,msg=\"No file and line.\"";
             }
             String file = where.substring(0, colon);
-            file = file.substring(file.lastIndexOf('/') + 1);
+            if (file.startsWith(box + "/")) {
+                file = file.substring(box.length() + 1);
+            }
             int line;
             try {
                 line = Integer.parseInt(where.substring(colon + 1));
@@ -571,10 +575,60 @@ public final class JavaDebugger {
             return false;
         }
         try {
-            return new File(box, where.sourceName()).isFile();
+            return new File(box, pathOf(where.declaringType())).isFile();
         } catch (AbsentInformationException e) {
             return false;
         }
+    }
+
+    /**
+     * The source file of a class, with its folders in the box: models/Shape.java. The class knows only its package and the
+     * name of the file, and the file may be in another folder, so the package is read from the sources.
+     */
+    private String pathOf(ReferenceType type) throws AbsentInformationException {
+        String name = type.sourceName();
+        String full = type.name();
+        int dot = full.lastIndexOf('.');
+        String path = sources().get((dot < 0 ? "" : full.substring(0, dot)) + "/" + name);
+        return path != null ? path : name;
+    }
+
+    /** The sources of the program: package/name of a file to its path in the box. */
+    private synchronized Map<String, String> sources() {
+        if (sources == null) {
+            Map<String, String> found = new java.util.HashMap<>();
+            java.nio.file.Path root = java.nio.file.Path.of(box);
+            try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.walk(root, 4)) {
+                for (java.nio.file.Path file : files.filter(f -> f.toString().endsWith(".java")).sorted().toList()) {
+                    String code = java.nio.file.Files.readString(file);
+                    found.putIfAbsent(packageOf(code) + "/" + file.getFileName(), root.relativize(file).toString());
+                }
+            } catch (java.io.IOException | java.io.UncheckedIOException e) {
+                // The classes keep the plain names of their files.
+            }
+            sources = found;
+        }
+        return sources;
+    }
+
+    /** The package a source declares before its code, or an empty text. */
+    private static String packageOf(String code) {
+        int i = 0;
+        while (i < code.length()) {
+            if (Character.isWhitespace(code.charAt(i)) || code.charAt(i) == '\uFEFF') {
+                i++;
+            } else if (code.startsWith("//", i)) {
+                int end = code.indexOf('\n', i);
+                i = end < 0 ? code.length() : end;
+            } else if (code.startsWith("/*", i)) {
+                int end = code.indexOf("*/", i + 2);
+                i = end < 0 ? code.length() : end + 2;
+            } else {
+                break;
+            }
+        }
+        int end = code.indexOf(';', i);
+        return code.startsWith("package", i) && end > 0 ? code.substring(i + 7, end).replaceAll("\\s", "") : "";
     }
 
     private static boolean library(String name) {
@@ -585,7 +639,7 @@ public final class JavaDebugger {
     private String frame(Location where, int level) {
         String source;
         try {
-            source = where.sourceName();
+            source = pathOf(where.declaringType());
         } catch (AbsentInformationException e) {
             source = "";
         }

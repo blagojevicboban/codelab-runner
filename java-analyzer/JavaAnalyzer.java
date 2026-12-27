@@ -241,7 +241,8 @@ public final class JavaAnalyzer {
         u.elements = u.task.getElements();
         u.types = u.task.getTypes();
         for (CompilationUnitTree cu : u.task.parse()) {
-            if (cu.getSourceFile().getName().endsWith("/" + u.name) || cu.getSourceFile().toUri().getPath().endsWith("/" + u.name)) {
+            // The whole path: a folder may have a file of the same name.
+            if (cu.getSourceFile().toUri().getPath().equals("/" + u.name)) {
                 u.main = cu;
             }
         }
@@ -965,7 +966,7 @@ public final class JavaAnalyzer {
                     && d.getKind() != Diagnostic.Kind.MANDATORY_WARNING) {
                 continue;
             }
-            String file = Path.of(d.getSource().toUri().getPath()).getFileName().toString();
+            String file = d.getSource().toUri().getPath().substring(1);
             String text = file.equals(u.name) ? code : d.getSource().getCharContent(true).toString();
             long start = d.getStartPosition() >= 0 ? d.getStartPosition() : d.getPosition();
             long end = Math.max(d.getEndPosition(), start + 1);

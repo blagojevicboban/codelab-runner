@@ -78,3 +78,14 @@ test('types the code leaves out: var and lambdas; none for an error or a written
         '4: HashMap<String, List<Double>>', '5: Integer', '5: Integer', '6: Integer', '9: int[]']);
     assert.equal(items[0].column, 'var list'.length + 1);
 });
+
+test('files in folders: two of one name, errors with the whole path', {skip}, async() => {
+    const code = 'import models.Main;\npublic class Main2 {\n    int a = new Main().size();\n}\n';
+    const files = [
+        {name: 'models/Main.java', code: 'package models;\npublic class Main {\n    public int size() { return 1; }\n}\n'},
+        {name: 'other/Main2.java', code: 'package other;\nclass Main2 {\n    int b = "x";\n}\n'},
+    ];
+    const answer = await ask({op: 'diagnostics', code, files});
+    assert.equal(answer.main, 'Main2.java');
+    assert.deepEqual(answer.items.map((i) => [i.file, i.line]), [['other/Main2.java', 3]]);
+});

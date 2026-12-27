@@ -45,7 +45,7 @@ import {buildJavaDebugger} from './lib/javadebug.js';
 import {Metrics, currentValues, metricsAccess} from './lib/metrics.js';
 import {runWebLabProbes, weblabAvailable} from './lib/weblab.js';
 import {gradeNetLab, NETLAB_BODY_MAX, NETLAB_VERSION} from './lib/netlab.js';
-import {MAX_FILES} from './lib/files.js';
+import {MAX_FILES, MAX_FOLDERS} from './lib/files.js';
 
 /** Version of the runner (package.json). */
 /** Largest body of a run for grading (program and input), CODELAB_RUN_BODY_MB. */
@@ -212,7 +212,7 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
             const packages = languages.includes('javascript') ? npmPackages() : {};
             const weblab = weblabAvailable();
             const features = {ok: true, languages, analysis, debug, sqltxn, sqlaccounts, packages, weblab, measure: true,
-                maxfiles: MAX_FILES, netlab: NETLAB_VERSION};
+                maxfiles: MAX_FILES, folders: MAX_FOLDERS, netlab: NETLAB_VERSION};
             res.end(JSON.stringify(signed ? {...features, version: VERSION, sessions: total,
                 runs: queue.running, queued: queue.queued,
                 versions: Object.fromEntries(languages.map((lang) => [lang, all[lang] || ''])), compilers, compat: COMPAT,

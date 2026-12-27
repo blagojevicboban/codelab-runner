@@ -85,6 +85,14 @@ test('C: names in scope, printf signature, format warning, the standard, other f
     assert.ok((await ask({op: 'diagnostics', code: helper}, 'c')).items.length > 0);
     const files = [{name: 'helper.h', code: 'static inline int twice(int n) { return 2 * n; }\n'}];
     assert.deepEqual((await ask({op: 'diagnostics', code: helper, files}, 'c')).items, []);
+    const inFolder = [{name: 'models/helper.h', code: '#include "utils/two.h"\nstatic inline int twice(int n) { return TWO * n; }\n'},
+        {name: 'utils/two.h', code: '#define TWO 2\n'}];
+    assert.deepEqual((await ask({op: 'diagnostics', code: helper.replace('helper.h', 'models/helper.h'), files: inFolder}, 'c')).items, []);
+    // The shown file is in a folder, too, and then again the program.
+    const shape = '#include "helper.h"\n#include "../utils/two.h"\nint four(void) { return twice(TWO); }\n';
+    const answer = await ask({op: 'diagnostics', code: shape, files: inFolder, folder: 'models/'}, 'c');
+    assert.deepEqual([answer.items, answer.main], [[], 'prog.c']);
+    assert.ok((await ask({op: 'diagnostics', code: shape, files: inFolder}, 'c')).items.length > 0);
     // An error in the other file is shown at its #include, without the folder of the server.
     // (Not in a function body: clangd skips the bodies of functions in headers.)
     const broken = [{name: 'helper.h', code: 'foo twice(int n);\n'}];
