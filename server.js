@@ -39,6 +39,7 @@ import {Analyzer, cleanRequest, javaAnalyzer} from './lib/analysis.js';
 import {ClangdService} from './lib/clangd.js';
 import {ensureNetcoredbg} from './lib/dotnet.js';
 import {buildJavaDebugger} from './lib/javadebug.js';
+import {runWebLabProbes, weblabAvailable} from './lib/weblab.js';
 
 /** Version of the runner (package.json). */
 /** Largest body of a run for grading (program and input), CODELAB_RUN_BODY_MB. */
@@ -193,7 +194,8 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
             const sqlaccounts = sqltxn;
             // NPM packages of JavaScript and TypeScript with their versions (vendor/npm), runner 0.33.0.
             const packages = languages.includes('javascript') ? npmPackages() : {};
-            const features = {ok: true, languages, analysis, debug, sqltxn, sqlaccounts, packages};
+            const weblab = weblabAvailable();
+            const features = {ok: true, languages, analysis, debug, sqltxn, sqlaccounts, packages, weblab};
             res.end(JSON.stringify(signed ? {...features, version: VERSION, sessions: total,
                 runs: queue.running, queued: queue.queued,
                 versions: Object.fromEntries(languages.map((lang) => [lang, all[lang] || ''])), compilers, compat: COMPAT,
@@ -278,6 +280,55 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                 onRun?.({type: 'batch', site});
                 try {
                     return reply(200, await runBatch(request));
+                } finally {
+                    release();
+                }
+            });
+            return;
+        }
+        if (req.method === 'POST' && req.url === '/weblab/probe') {
+            const chunks = [];
+            let size = 0;
+            let tooLarge = false;
+            req.on('data', (chunk) => {
+                size += chunk.length;
+                if (size > RUN_BODY_MAX) {
+                    tooLarge = true;
+                } else {
+                    chunks.push(chunk);
+                }
+            });
+            req.on('end', async() => {
+                const reply = (code, data) => {
+                    res.writeHead(code, {'Content-Type': 'application/json'});
+                    res.end(JSON.stringify(data));
+                };
+                if (tooLarge) {
+                    return reply(413, {ok: false, error: 'Request too large'});
+                }
+                const body = Buffer.concat(chunks).toString('utf8');
+                if (!signedRequest(theSecrets, req.headers, body, runNonces, undefined, process.env.CODELAB_REQUIRE_NONCE !== '0')) {
+                    return reply(401, {ok: false, error: 'Unauthorized'});
+                }
+                if (!weblabAvailable()) {
+                    return reply(503, {ok: false, error: 'Headless browser not configured'});
+                }
+                let request;
+                try {
+                    request = JSON.parse(body);
+                } catch {
+                    return reply(400, {ok: false, error: 'Bad request'});
+                }
+                const site = String(req.headers['x-codelab-site'] || '');
+                const gone = new AbortController();
+                res.on('close', () => gone.abort());
+                const release = await queue.acquire(site, gone.signal);
+                if (!release) {
+                    return gone.signal.aborted ? undefined : reply(503, {ok: false, error: 'Runner busy'});
+                }
+                onRun?.({type: 'batch', site});
+                try {
+                    return reply(200, await runWebLabProbes(request));
                 } finally {
                     release();
                 }

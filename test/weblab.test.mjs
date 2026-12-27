@@ -1,0 +1,75 @@
+// This file is part of CodeLab runner, the interactive server of the CodeLab plugins for Moodle.
+//
+// CodeLab runner is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+// License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+// version. It is distributed WITHOUT ANY WARRANTY; see <http://www.gnu.org/licenses/>.
+
+/**
+ * Unit tests for server-side headless WebLab probe verification (lib/weblab.js).
+ *
+ * @copyright  2026 Boban Blagojević
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildProbeDocument, groupProbes, runWebLabProbes, WEBLAB_CSP} from '../lib/weblab.js';
+
+test('groupProbes groups static checks by viewport and isolates js_interaction', () => {
+    const groups = groupProbes({
+        0: {type: 'css_computed', viewport: 'desktop', selector: '.grid', property: 'display'},
+        1: {type: 'js_function', viewport: 'desktop', name: 'add', args: [1, 2]},
+        2: {type: 'css_computed', viewport: 'mobile', selector: '.grid', property: 'display'},
+        3: {type: 'js_interaction', viewport: 'desktop', actions: [], check: {selector: 'li'}},
+    });
+    assert.equal(groups.length, 3);
+    assert.equal(groups[0].viewport, 'desktop');
+    assert.equal(groups[0].items.length, 2);
+    assert.equal(groups[1].viewport, 'mobile');
+    assert.equal(groups[2].items[0].probe.type, 'js_interaction');
+});
+
+test('buildProbeDocument puts strict CSP first and escapes closing script tags', () => {
+    const doc = buildProbeDocument(
+        {html: '<div class="grid"></div>', css: '.grid { display: grid; }', js: 'const s = "</script>";'},
+        [{index: '0', probe: {type: 'css_computed', selector: '.grid', property: 'display'}}]
+    );
+    assert.ok(doc.includes(`<head><meta http-equiv="Content-Security-Policy" content="${WEBLAB_CSP}">`));
+    assert.ok(!doc.includes('const s = "</script>"'));
+    assert.ok(doc.includes('window.__weblabProbeResult = out'));
+});
+
+test('runWebLabProbes runs groups in isolated offline contexts and merges observations', async() => {
+    const contexts = [];
+    const fakeLaunch = async() => ({
+        newContext: async(opts) => {
+            contexts.push(opts);
+            let lastDoc = '';
+            return {
+                newPage: async() => ({
+                    setDefaultTimeout: () => null,
+                    route: async() => null,
+                    setContent: async(doc) => {
+                        lastDoc = doc;
+                    },
+                    evaluate: async() => (lastDoc.includes('grid') ? {0: {value: 'grid'}} : {}),
+                }),
+                close: async() => null,
+            };
+        },
+        close: async() => null,
+    });
+    const res = await runWebLabProbes({
+        files: {html: '<div class="grid"></div>', css: '.grid { display: grid; }', js: ''},
+        probes: {0: {type: 'css_computed', viewport: 'tablet', selector: '.grid', property: 'display'}},
+    }, {launch: fakeLaunch});
+    assert.equal(res.ok, true);
+    assert.deepEqual(res.observations, {0: {value: 'grid'}});
+    assert.equal(contexts.length, 1);
+    assert.equal(contexts[0].offline, true);
+    assert.equal(contexts[0].viewport.width, 768);
+});
+
+test('runWebLabProbes rejects malformed requests', async() => {
+    const res = await runWebLabProbes(null);
+    assert.equal(res.ok, false);
+});
