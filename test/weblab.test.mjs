@@ -12,7 +12,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildProbeDocument, groupProbes, runWebLabProbes, WEBLAB_CSP} from '../lib/weblab.js';
+import {buildProbeDocument, buildProbeScript, groupProbes, runWebLabProbes, WEBLAB_CSP} from '../lib/weblab.js';
 
 test('groupProbes groups static checks by viewport and isolates js_interaction', () => {
     const groups = groupProbes({
@@ -35,7 +35,7 @@ test('buildProbeDocument puts strict CSP first and escapes closing script tags',
     );
     assert.ok(doc.includes(`<head><meta http-equiv="Content-Security-Policy" content="${WEBLAB_CSP}">`));
     assert.ok(!doc.includes('const s = "</script>"'));
-    assert.ok(doc.includes('window.__weblabProbeResult = out'));
+    assert.ok(doc.includes('window.__weblabProbeResult = (async function() {'));
 });
 
 test('runWebLabProbes runs groups in isolated offline contexts and merges observations', async() => {
@@ -71,5 +71,49 @@ test('runWebLabProbes runs groups in isolated offline contexts and merges observ
 
 test('runWebLabProbes rejects malformed requests', async() => {
     const res = await runWebLabProbes(null);
+    assert.equal(res.ok, false);
+});
+
+test('buildProbeScript uses the selector qtype_weblab sends and says what it does not support', () => {
+    const script = buildProbeScript([
+        {index: '1', probe: {type: 'js_interaction', actions: [{type: 'click', selector: '#b'}], selector: 'li.done'}},
+        {index: '2', probe: {type: 'cookie_set', actions: []}},
+        {index: '3', probe: {type: 'js_function', name: 'a;b', args: []}},
+    ]);
+    assert.ok(script.includes('"li.done"'));
+    assert.ok(script.includes('out["2"] = {value: null, error: \'unsupported\'}'));
+    assert.ok(script.includes('out["3"] = {value: null, error: \'bad name\'}'));
+    assert.doesNotThrow(() => new Function(script));
+});
+
+/** A browser whose pages answer with evaluate(number of the page). */
+const fakeBrowser = (evaluate) => {
+    let n = 0;
+    return async() => ({
+        newContext: async() => ({
+            newPage: async() => ({route: async() => null, setContent: async() => null, evaluate: () => evaluate(n++)}),
+            close: async() => null,
+        }),
+        close: async() => null,
+    });
+};
+const two = {files: {html: '', css: '', js: ''}, probes: {
+    0: {type: 'css_computed', selector: 'p', property: 'color'},
+    1: {type: 'js_interaction', actions: [], selector: 'li'},
+}};
+
+test('a page that hangs or does not report fails its checks and leaves the others', async() => {
+    const never = new Promise(() => null);
+    const hung = await runWebLabProbes(two, {
+        launch: fakeBrowser((n) => (n ? Promise.resolve({1: {value: 2}}) : never)), pageTimeoutMs: 50, timeoutMs: 1000,
+    });
+    assert.deepEqual(hung, {ok: true, observations: {0: {value: null, error: 'timeout'}, 1: {value: 2}}});
+    const silent = await runWebLabProbes(two, {launch: fakeBrowser(async() => undefined)});
+    assert.deepEqual(silent.observations[0], {value: null, error: 'not measured'});
+});
+
+test('running out of the time of all pages is a failure of the runner', async() => {
+    const slow = (n) => new Promise((r) => setTimeout(() => r({[n]: {value: 1}}), 60));
+    const res = await runWebLabProbes(two, {launch: fakeBrowser(slow), pageTimeoutMs: 90, timeoutMs: 80});
     assert.equal(res.ok, false);
 });
