@@ -164,6 +164,13 @@ files among them (`.js`, `.mjs`, `.cjs`, `.json`, for TypeScript also `.ts`, `.m
 also placed next to the program, so `require('./utils.js')`, `import ... from './utils.js'` and `import utils` find
 them.
 
+Since 0.37.0, images among the returned files come as images. A PNG file (recognised by its content) has an empty
+`text`, `type: "image/png"` and `data`, the image in base64. An SVG file is its `text`; when the text is cut (over 65536
+characters) it also has `type: "image/svg+xml"` and `data`. An image over 1 MB, over 16 million pixels, or over 3 MB for
+the images of the run together, has a `type` and no `data`. Show an SVG file only in an `<img>`: it can hold scripts. A
+plot in R without a device of its own becomes `Rplot001.png`, `Rplot002.png`... Plots in Octave need `gnuplot-nox` on
+the server (`print -dpng plot.png`), Python on the server needs `python3-matplotlib` (`plt.savefig('plot.png')`).
+
 Since 0.11.0, C and C++ runs accept whitelisted optional `compiler` (`gcc`, `msvc`, `clang`) and `std`
 (`c99`, `c11`, `c17`, `c23` for C; `c++11`, `c++14`, `c++17`, `c++20`, `c++23` for C++). In `msvc` mode, gcc/g++
 compiles with `lib/msvc/` headers (`codelab_msvc.h`, `conio.h`, `windows.h`) providing Visual Studio functions

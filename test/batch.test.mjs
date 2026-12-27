@@ -348,6 +348,13 @@ test('a run for grading larger than CODELAB_RUN_BODY_MB is refused with a messag
     assert.match(r.data.stderr, /larger than/);
 });
 
+test('a PNG image the program makes comes back in base64 (Python)', async() => {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const r = await post({lang: 'python', code: `import base64\nopen('dot.png', 'wb').write(base64.b64decode('${png}'))\n`});
+    assert.equal(r.data.status, 'ok');
+    assert.deepEqual(r.data.files, [{name: 'dot.png', text: '', size: 70, type: 'image/png', data: png}]);
+});
+
 test('input and output files in the working folder (C)', async() => {
     const code = '#include <stdio.h>\nint main(void) {\n' +
         '    FILE *in = fopen("ulaz.txt", "r");\n' +

@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {MAX_FILES, MAX_FILE_SIZE, normalizeFiles, readChangedFiles, validFileName, writeInputFiles} from '../lib/files.js';
+import {MAX_FILES, MAX_FILE_SIZE, MAX_IMAGE_SIZE, normalizeFiles, readChangedFiles, validFileName, writeInputFiles} from '../lib/files.js';
 
 test('validFileName accepts simple names and rejects paths and special characters', () => {
     assert.equal(validFileName('input.txt'), true);
@@ -71,6 +71,67 @@ test('readChangedFiles truncates files larger than MAX_FILE_SIZE and reports ful
         assert.equal(changed[0].name, 'out.txt');
         assert.equal(changed[0].text.length, MAX_FILE_SIZE);
         assert.equal(changed[0].size, MAX_FILE_SIZE + 100);
+    } finally {
+        await rm(dir, {recursive: true, force: true});
+    }
+});
+
+/**
+ * The start of a PNG image, filled up to a size (enough for the runner, which does not decode it).
+ *
+ * @param {number} width
+ * @param {number} height
+ * @param {number} size
+ * @returns {Buffer}
+ */
+const png = (width, height, size = 100) => {
+    const buf = Buffer.alloc(size, 7);
+    Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(buf);
+    buf.writeUInt32BE(width, 16);
+    buf.writeUInt32BE(height, 20);
+    return buf;
+};
+
+test('readChangedFiles returns PNG images in base64, by their content, and leaves out the large ones', async() => {
+    const dir = await mkdtemp(join(tmpdir(), 'codelab-files-png-'));
+    try {
+        await writeFile(join(dir, 'a.png'), png(10, 10));
+        await writeFile(join(dir, 'b.png'), 'only text');
+        await writeFile(join(dir, 'c.png'), png(10, 10, MAX_IMAGE_SIZE + 1));
+        await writeFile(join(dir, 'd.png'), png(60000, 60000));
+        const [a, b, c, d] = await readChangedFiles(dir, new Map());
+        assert.deepEqual(a, {name: 'a.png', text: '', size: 100, type: 'image/png', data: png(10, 10).toString('base64')});
+        assert.deepEqual(b, {name: 'b.png', text: 'only text', size: 9});
+        assert.deepEqual(c, {name: 'c.png', text: '', size: MAX_IMAGE_SIZE + 1, type: 'image/png'});
+        assert.deepEqual(d, {name: 'd.png', text: '', size: 100, type: 'image/png'});
+    } finally {
+        await rm(dir, {recursive: true, force: true});
+    }
+});
+
+test('readChangedFiles limits all images together to 3 MB', async() => {
+    const dir = await mkdtemp(join(tmpdir(), 'codelab-files-many-'));
+    try {
+        for (const name of ['1.png', '2.png', '3.png', '4.png']) {
+            await writeFile(join(dir, name), png(10, 10, MAX_IMAGE_SIZE));
+        }
+        assert.deepEqual((await readChangedFiles(dir, new Map())).map((f) => Boolean(f.data)), [true, true, true, false]);
+    } finally {
+        await rm(dir, {recursive: true, force: true});
+    }
+});
+
+test('readChangedFiles returns an SVG image as text, and whole in base64 when the text is cut', async() => {
+    const dir = await mkdtemp(join(tmpdir(), 'codelab-files-svg-'));
+    try {
+        const big = `<svg>${'č'.repeat(MAX_FILE_SIZE)}</svg>`;
+        await writeFile(join(dir, 'big.svg'), big);
+        await writeFile(join(dir, 'small.svg'), '<svg></svg>');
+        const [cut, small] = await readChangedFiles(dir, new Map());
+        assert.equal(cut.text.length, MAX_FILE_SIZE);
+        assert.equal(cut.type, 'image/svg+xml');
+        assert.equal(Buffer.from(cut.data, 'base64').toString('utf8'), big);
+        assert.deepEqual(small, {name: 'small.svg', text: '<svg></svg>', size: 11});
     } finally {
         await rm(dir, {recursive: true, force: true});
     }
