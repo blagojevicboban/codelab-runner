@@ -5,7 +5,8 @@
 // version. It is distributed WITHOUT ANY WARRANTY; see <http://www.gnu.org/licenses/>.
 
 /**
- * Tests of the cache of compiled programs (the Java test needs Linux with bwrap and javac).
+ * Tests of the cache of compiled programs and of the remembered syntax checks (the tests of programs need Linux with
+ * bwrap, javac and python3).
  *
  * @copyright  2026 Boban Blagojević
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -15,7 +16,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, readdir, rm, utimes, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {cacheKey, prune} from '../lib/cache.js';
+import {CHECKED_MAX, cacheKey, checkPassed, prune, rememberCheck} from '../lib/cache.js';
 import {Program} from '../lib/sandbox.js';
 
 let root;
@@ -53,6 +54,66 @@ test('the oldest entries go when the cache is too large', async() => {
     } finally {
         delete process.env.CODELAB_CACHE_MB;
         await rm(dir, {recursive: true, force: true});
+    }
+});
+
+test('passed checks are remembered, up to a limit, and not when the cache is off', () => {
+    const name = (i) => cacheKey('python', false, 'prog.py', `print(${i})`, 'check');
+    assert.equal(checkPassed(name(0)), false);
+    for (let i = 0; i < CHECKED_MAX; i++) {
+        rememberCheck(name(i));
+    }
+    // Used again, so the next one is the oldest.
+    assert.equal(checkPassed(name(0)), true);
+    rememberCheck(name(CHECKED_MAX));
+    assert.equal(checkPassed(name(0)), true);
+    assert.equal(checkPassed(name(1)), false);
+    assert.equal(checkPassed(name(2)), true);
+    process.env.CODELAB_CACHE_MB = '0';
+    try {
+        assert.equal(checkPassed(name(0)), false);
+        rememberCheck(name(1));
+    } finally {
+        delete process.env.CODELAB_CACHE_MB;
+    }
+    assert.equal(checkPassed(name(1)), false);
+});
+
+/**
+ * Check the syntax of a program as grading does.
+ *
+ * @param {string} lang
+ * @param {string} code
+ * @param {Array<{name: string, text: string}>} [files]
+ * @returns {Promise<{ok: boolean, cached: boolean, output: string}>}
+ */
+const check = async(lang, code, files = []) => {
+    const program = new Program(lang, code, files);
+    try {
+        await program.compile();
+        const {ok, output} = await program.check();
+        return {ok, cached: Boolean(program.checkCached), output};
+    } finally {
+        await program.dispose();
+    }
+};
+
+test('a Python program that passed is not checked again', {skip: process.platform !== 'linux'}, async() => {
+    const code = 'import helper\nprint(helper.x)\n';
+    const files = [{name: 'helper.py', text: 'x = 1\n'}];
+    assert.deepEqual(await check('python', code, files), {ok: true, cached: false, output: ''});
+    assert.deepEqual(await check('python', code, files), {ok: true, cached: true, output: ''});
+    // Another program, or another module beside it, is checked.
+    assert.equal((await check('python', `${code}#`, files)).cached, false);
+    assert.equal((await check('python', code, [{name: 'helper.py', text: 'x = 2\n'}])).cached, false);
+});
+
+test('a syntax error is found every time', {skip: process.platform !== 'linux'}, async() => {
+    for (let i = 0; i < 2; i++) {
+        const {ok, cached, output} = await check('python', 'print("a"\n');
+        assert.equal(ok, false);
+        assert.equal(cached, false);
+        assert.match(output, /SyntaxError/);
     }
 });
 

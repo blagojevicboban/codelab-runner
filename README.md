@@ -182,7 +182,9 @@ mark on both servers, also when tiny_codelab's Automatic mode turns to the runne
   clock (one that sleeps or waits for input) is `time`.
 - Any message of the compiler of C, C++ and Java is a compilation error (a warning of the linker, such as the one for
   `gets`, which `-w` does not turn off, or javac's notes). Such compilations are not cached.
-- Python (`py_compile`) and PHP (`php -l`) programs are checked first: a syntax error is `compile`.
+- Python (`py_compile`) and PHP (`php -l`) programs are checked first: a syntax error is `compile`. Since 0.35.0 a
+  Python, PHP, Bash or Ruby program that passed is not checked again for its other tests (the last 5000 programs, in
+  memory only); one with an error is checked every time.
 - PHP runs without php.ini (`--no-php-ini`, warnings and notices in the standard output), Python with `-BE`, Java
   with `-Xrs`.
 - Memory without the request's `memory`: 400 MB (Python 1500 MB), a heap of 200 MB for Java and 512 MB for JavaScript.
@@ -335,7 +337,7 @@ git config gpg.format ssh && git config gpg.ssh.allowedSignersFile ~/.config/git
 | `CODELAB_NPROC` | off | process limit; counts every process and thread of the user, so use it with the user `codelab` only. A JVM or Mono has 20 to 30 threads: allow about 40 per session (1200 for 30 sessions), or leave it off and rely on `TasksMax` of the systemd unit |
 | `CODELAB_TMP` | system | folder for the programs during a session |
 | `CODELAB_TMP_MB` | 64 | size of the program's `/tmp` (memory) |
-| `CODELAB_CACHE_MB` | 200 | cache of compiled programs (the same example run by many students is compiled once); 0 turns it off |
+| `CODELAB_CACHE_MB` | 200 | cache of compiled programs (the same example run by many students is compiled once); 0 turns it off, also the remembered syntax checks |
 | `CODELAB_CACHE` | `codelab-cache` in `CODELAB_TMP` | folder of the cache (outside the sandbox; oldest entries go first) |
 | `CODELAB_HIDE` | `/etc/codelab-runner.env,/etc/codelab-cloud.env` | files a program sees empty, comma separated |
 | `CODELAB_DEPLOY_ON`, `CODELAB_DEPLOY_VERIFY` | tag, 1 | what the webhook deploys (see above) |
