@@ -44,6 +44,7 @@ import {ensureNetcoredbg} from './lib/dotnet.js';
 import {buildJavaDebugger} from './lib/javadebug.js';
 import {Metrics, currentValues, metricsAccess} from './lib/metrics.js';
 import {runWebLabProbes, weblabAvailable} from './lib/weblab.js';
+import {gradeNetLab, NETLAB_BODY_MAX, NETLAB_VERSION} from './lib/netlab.js';
 import {MAX_FILES} from './lib/files.js';
 
 /** Version of the runner (package.json). */
@@ -211,7 +212,7 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
             const packages = languages.includes('javascript') ? npmPackages() : {};
             const weblab = weblabAvailable();
             const features = {ok: true, languages, analysis, debug, sqltxn, sqlaccounts, packages, weblab, measure: true,
-                maxfiles: MAX_FILES};
+                maxfiles: MAX_FILES, netlab: NETLAB_VERSION};
             res.end(JSON.stringify(signed ? {...features, version: VERSION, sessions: total,
                 runs: queue.running, queued: queue.queued,
                 versions: Object.fromEntries(languages.map((lang) => [lang, all[lang] || ''])), compilers, compat: COMPAT,
@@ -371,6 +372,72 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                     const result = await runWebLabProbes(request);
                     metrics.ran('weblab', 'web', {status: result.ok ? 'ok' : 'error'}, seconds(started));
                     return reply(200, result);
+                } finally {
+                    release();
+                }
+            });
+            return;
+        }
+        if (req.method === 'POST' && req.url === '/netlab/grade') {
+            // Checks of a NetLab topology for qtype_netlab, signed by Moodle's server like a run for grading.
+            const chunks = [];
+            let size = 0;
+            req.on('data', (chunk) => {
+                size += chunk.length;
+                if (size <= NETLAB_BODY_MAX) {
+                    chunks.push(chunk);
+                }
+            });
+            req.on('end', async() => {
+                const reply = (code, data) => {
+                    res.writeHead(code, {'Content-Type': 'application/json'});
+                    res.end(JSON.stringify(data));
+                };
+                if (size > NETLAB_BODY_MAX) {
+                    return reply(413, {ok: false, error: 'Request too large'});
+                }
+                const body = Buffer.concat(chunks).toString('utf8');
+                if (!signedRequest(theSecrets, req.headers, body, runNonces, undefined, true)) {
+                    return reply(401, {ok: false, error: 'Unauthorized'});
+                }
+                const site = String(req.headers['x-codelab-site'] || '');
+                const refused = () => {
+                    const auth = authorize?.({type: 'batch', site, activeSiteSessions: siteOpen.get(site) || 0}) ?? {ok: true};
+                    if (!auth.ok) {
+                        metrics.count('refused_total', {type: 'netlab', reason: 'quota'});
+                        reply(auth.code || 403, {ok: false, error: auth.reason || 'quota'});
+                    }
+                    return !auth.ok;
+                };
+                if (refused()) {
+                    return;
+                }
+                let request;
+                try {
+                    request = JSON.parse(body);
+                } catch {
+                    return reply(400, {ok: false, error: 'Bad request'});
+                }
+                const gone = new AbortController();
+                res.on('close', () => gone.abort());
+                const release = await queue.acquire(site, gone.signal);
+                if (!release) {
+                    if (!gone.signal.aborted) {
+                        metrics.count('refused_total', {type: 'netlab', reason: 'busy'});
+                        reply(503, {ok: false, error: 'Runner busy'});
+                    }
+                    return;
+                }
+                try {
+                    // As for a run: others of the same site may have used up the quota while this one waited.
+                    if (refused()) {
+                        return;
+                    }
+                    onRun?.({type: 'batch', site});
+                    const started = performance.now();
+                    const result = await gradeNetLab(request);
+                    metrics.ran('netlab', 'netlab', {status: result.ok ? 'ok' : 'error'}, seconds(started));
+                    reply(200, result);
                 } finally {
                     release();
                 }

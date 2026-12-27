@@ -249,6 +249,21 @@ sees them too. On a server without the install (and on Jobe) a program that uses
 sessions keep it always. Signed `GET /health` lists the modes (`compat`). The script
 `devtools/codelab-demo/probe-jobe-runner.php` of the plugins compares both servers with 31 small programs.
 
+## Checks of NetLab topologies
+
+Since 0.45.0, `POST /netlab/grade` with `{topology, tests}` runs the simulator of
+[filter_netlab](https://github.com/blagojevicboban/moodle-filter_netlab) on a topology a student submitted and answers
+`{ok, version, results: [{id, passed, detail}]}`, in the order of the tests. qtype_netlab uses it so that ping, routing and
+the other checks that need a simulation do not depend on what the browser sent. It is signed like `POST /run` (always with
+a nonce) and takes a place for grading. A request has at most 2 MB and 200 tests.
+
+The topology is data: no code of a student runs, so there is no sandbox. Each request has a thread of its own, with 5
+seconds and 256 MB. A topology that is damaged or takes longer fails its checks (`ok` stays true); `ok: false` means a
+fault of the server or of the request. A test the simulator does not know has `unsupported: true`.
+
+The simulator is a copy in `vendor/netlab/src`; `GET /health` gives its release as `netlab`. After a release of
+filter_netlab that changes the simulator, copy it again with `node vendor/netlab/update.mjs ../moodle-filter_netlab`.
+
 ## One server for several Moodle sites
 
 `CODELAB_SECRET` is the secret of every site. To give a site a secret of its own (an administrator of one site then
@@ -278,8 +293,8 @@ scrape_configs:
 | Metric | Labels | What it is |
 |---|---|---|
 | `codelab_sessions`, `codelab_sessions_max` | | open sessions (Run and Step), and the places for them |
-| `codelab_running`, `codelab_queued`, `codelab_places` | `type`: grading, measure | runs going on, waiting for a place, and the places (WebLab checks take those for grading) |
-| `codelab_runs_total` | `type`: session, grading, measure, weblab; `language`; `status` | programs that ended; `time` and `memory` are the ones over their limits |
+| `codelab_running`, `codelab_queued`, `codelab_places` | `type`: grading, measure | runs going on, waiting for a place, and the places (WebLab and NetLab checks take those for grading) |
+| `codelab_runs_total` | `type`: session, grading, measure, weblab, netlab; `language`; `status` | programs that ended; `time` and `memory` are the ones over their limits |
 | `codelab_refused_total` | `type`, `reason`: busy, quota | requests that got no place |
 | `codelab_run_seconds` | `language` | histogram: time of a graded program, without the compilation |
 | `codelab_grading_seconds` | `language` | histogram: a whole run for grading, with the compilation |
