@@ -1,0 +1,9 @@
+{
+  "name": "codelab-runner-chromium",
+  "private": true,
+  "description": "Headless browser for the WebLab checks of the CodeLab runner, installed by deploy/chromium.sh",
+  "license": "GPL-3.0-or-later",
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

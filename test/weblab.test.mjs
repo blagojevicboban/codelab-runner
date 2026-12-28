@@ -114,6 +114,24 @@ test('a page that hangs or does not report fails its checks and leaves the other
 
 test('running out of the time of all pages is a failure of the runner', async() => {
     const slow = (n) => new Promise((r) => setTimeout(() => r({[n]: {value: 1}}), 60));
-    const res = await runWebLabProbes(two, {launch: fakeBrowser(slow), pageTimeoutMs: 90, timeoutMs: 80});
+    const res = await runWebLabProbes(two, {launch: fakeBrowser(slow), pageTimeoutMs: 200, timeoutMs: 80});
     assert.equal(res.ok, false);
+    // Pages that are slow on purpose do not send the plugin back to the values of the student.
+    const late = await runWebLabProbes(two, {launch: fakeBrowser(slow), pageTimeoutMs: 90, timeoutMs: 80});
+    assert.deepEqual(late, {ok: true, observations: {0: {value: 1}, 1: {value: null, error: 'timeout'}}});
+});
+
+test('a page that ends its browser or goes away fails its own checks only', async() => {
+    const gone = (n) => (n < 2 ? Promise.reject(new Error('Target crashed')) : Promise.resolve({1: {value: 2}}));
+    const res = await runWebLabProbes(two, {launch: fakeBrowser(gone)});
+    assert.deepEqual(res, {ok: true, observations: {0: {value: null, error: 'the page ended'}, 1: {value: 2}}});
+    const once = await runWebLabProbes(two, {
+        launch: fakeBrowser((n) => (n ? Promise.resolve({0: {value: 'red'}, 1: {value: 2}}) : Promise.reject(new Error('x')))),
+    });
+    assert.deepEqual(once.observations[0], {value: 'red'});
+});
+
+test('a browser that does not start is a failure of the runner', async() => {
+    const res = await runWebLabProbes(two, {launch: async() => { throw new Error('no browser'); }});
+    assert.deepEqual(res, {ok: false, error: 'no browser'});
 });

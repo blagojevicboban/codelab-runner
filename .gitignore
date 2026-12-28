@@ -5,3 +5,5 @@ roslyn/publish/
 netcoredbg/
 vendor/jsdom/node_modules/
 vendor/npm/node_modules/
+vendor/chromium/node_modules/
+vendor/chromium/browsers/

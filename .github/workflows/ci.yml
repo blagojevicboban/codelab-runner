@@ -47,6 +47,11 @@ jobs:
       # The white list of NPM packages for JavaScript and TypeScript: vendor/npm/package-lock.json.
       - name: NPM packages
         run: bash deploy/npm.sh
+      # The headless browser of WebLab: vendor/chromium/package-lock.json.
+      - name: Chromium
+        run: |
+          sudo npx --yes playwright-core@1.66.1 install-deps chromium-headless-shell
+          bash deploy/chromium.sh
       - name: Tests
         env:
           CODELAB_MYSQL_PASSWORD: ci-password-of-the-runner

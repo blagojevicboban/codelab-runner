@@ -327,6 +327,24 @@ reason reaches Moodle as the status of the run or as `{type: "error", reason}` o
 when one starts, and `onRequest(req, res, {secrets})` for more HTTP routes. Without them the server works as described
 here.
 
+## Headless browser for WebLab
+
+`POST /weblab/probe` with `{files, probes}` measures computed styles, grid tracks, functions and clicks of a page a
+student wrote, for qtype_weblab. It needs a headless Chromium (about 310 MB), which is optional:
+
+```sh
+cd /opt/codelab-runner/app
+# Libraries of the system, once, as root; use the version of vendor/chromium/package.json.
+sudo npx --yes playwright-core@1.66.1 install-deps chromium-headless-shell
+sudo -u codelab bash deploy/chromium.sh
+```
+
+`/health` then has `"weblab": true`. The deploy updates the browser only where it is installed. The browser runs in
+bubblewrap without network and without the files of the server, with its own sandbox inside, and is ended when it takes
+more than `CODELAB_WEBLAB_MEMORY_MB` (768) or starts more than 40 processes. At most `CODELAB_WEBLAB_MAX` (2) browsers
+run at the same time, the others wait. A page that hangs, crashes or goes to another address fails its checks.
+`CODELAB_CHROMIUM_DIR` is another folder for the installation, `CODELAB_CHROMIUM_PATH` another Chromium.
+
 ## Install
 
 ```sh
