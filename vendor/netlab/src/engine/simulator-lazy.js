@@ -229,6 +229,18 @@ export class NetworkSimulator {
     }
 
     /**
+     * The next free cable ID (L1, L2, ...): cables loaded from a saved topology already have some of them.
+     *
+     * @returns {string}
+     */
+    nextLinkId() {
+        do {
+            this.linkSeq++;
+        } while (this.links.has(`L${this.linkSeq}`));
+        return `L${this.linkSeq}`;
+    }
+
+    /**
      * Connect two device interfaces with a cable.
      *
      * @param {string} devAId
@@ -254,7 +266,7 @@ export class NetworkSimulator {
             throw new Error(`Interface already connected: ${devAId}:${ifaceA.name} or ${devBId}:${ifaceB.name}`);
         }
 
-        const linkId = opts.id || `L${++this.linkSeq}`;
+        const linkId = opts.id || this.nextLinkId();
         const link = {
             id: linkId,
             a: {deviceId: devA.id, iface: ifaceA.name},
@@ -2737,6 +2749,11 @@ export class NetworkSimulator {
         });
         for (const devSpec of (json.devices || [])) {
             sim.addDevice(devSpec);
+        }
+        // Cables with a saved ID keep it; the others get IDs that no saved cable uses.
+        for (const linkSpec of (json.links || [])) {
+            const number = /^L(\d+)$/.exec(linkSpec.id || '');
+            sim.linkSeq = Math.max(sim.linkSeq, number ? Number(number[1]) : 0);
         }
         for (const linkSpec of (json.links || [])) {
             const [devA, ifaceA] = linkSpec.from.split(':');

@@ -102,7 +102,7 @@ export function n12dVrfConfig(session, tokens) {
         return '';
     }
     if (first === 'end') {
-        session.mode = 'privileged';
+        session.mode = 'priv';
         session.vrfName = null;
         return '';
     }

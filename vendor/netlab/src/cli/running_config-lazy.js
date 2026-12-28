@@ -53,6 +53,22 @@ function formatAclAddr(spec) {
 }
 
 /**
+ * One ACL rule as IOS writes it (`permit tcp any host 10.0.2.50 eq 80`).
+ *
+ * @param {string} type 'standard' or 'extended'
+ * @param {object} rule
+ * @returns {string}
+ */
+export function formatAclRule(type, rule) {
+    if (type !== 'extended') {
+        return `${rule.action} ${formatAclAddr(rule.src)}`;
+    }
+    const port = (spec) => (spec ? ` ${spec.op} ${spec.port}` : '');
+    return `${rule.action} ${rule.protocol || 'ip'} ${formatAclAddr(rule.src)}${port(rule.srcPort)} `
+        + `${formatAclAddr(rule.dst)}${port(rule.dstPort)}${rule.established ? ' established' : ''}`;
+}
+
+/**
  * Generate Cisco-like `show running-config` text for a Device.
  *
  * @param {object} dev Device instance
@@ -321,15 +337,7 @@ export function generateRunningConfig(dev) {
             lines.push(`ip access-list ${acl.type} ${acl.id}`);
         }
         for (const rule of acl.rules) {
-            if (acl.type === 'standard') {
-                lines.push(`${prefix}${rule.action} ${formatAclAddr(rule.src)}`);
-            } else {
-                const portPart = rule.dstPort ? ` ${rule.dstPort.op} ${rule.dstPort.port}` : '';
-                lines.push(
-                    `${prefix}${rule.action} ${rule.protocol || 'ip'} `
-                    + `${formatAclAddr(rule.src)} ${formatAclAddr(rule.dst)}${portPart}`
-                );
-            }
+            lines.push(`${prefix}${formatAclRule(acl.type, rule)}`);
         }
         if (acl.named) {
             lines.push('!');
