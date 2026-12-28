@@ -12,6 +12,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHmac, randomBytes} from 'node:crypto';
+import {startServer} from '../server.js';
 import {buildProbeDocument, buildProbeScript, groupProbes, runWebLabProbes, WEBLAB_CSP} from '../lib/weblab.js';
 
 test('groupProbes groups static checks by viewport and isolates js_interaction', () => {
@@ -134,4 +136,28 @@ test('a page that ends its browser or goes away fails its own checks only', asyn
 test('a browser that does not start is a failure of the runner', async() => {
     const res = await runWebLabProbes(two, {launch: async() => { throw new Error('no browser'); }});
     assert.deepEqual(res, {ok: false, error: 'no browser'});
+});
+
+test('POST /weblab/probe follows the plan of the site and checks the signature first', async() => {
+    let plan = {ok: false, code: 403, reason: 'expired'};
+    const server = await startServer({port: 0, host: '127.0.0.1', secret: 'secret-of-the-weblab-test',
+        authorize: () => plan});
+    const post = async(secret) => {
+        const body = '{"files": {"html": ""}, "probes": {}}';
+        const time = String(Math.floor(Date.now() / 1000));
+        const nonce = randomBytes(16).toString('hex');
+        const res = await fetch(`http://127.0.0.1:${server.address().port}/weblab/probe`, {method: 'POST', body, headers: {
+            'X-CodeLab-Site': 'school', 'X-CodeLab-Time': time, 'X-CodeLab-Nonce': nonce,
+            'X-CodeLab-Signature': createHmac('sha256', secret).update(`${time}\n${nonce}\n${body}`).digest('base64url')}});
+        return [res.status, (await res.json()).error];
+    };
+    try {
+        assert.deepEqual(await post('another-secret-entirely'), [401, 'Unauthorized']);
+        assert.deepEqual(await post('secret-of-the-weblab-test'), [403, 'expired']);
+        plan = {ok: true};
+        // 503 on a machine without the browser.
+        assert.ok([200, 503].includes((await post('secret-of-the-weblab-test'))[0]));
+    } finally {
+        server.close();
+    }
 });

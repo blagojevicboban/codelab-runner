@@ -350,6 +350,18 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                 if (!signedRequest(theSecrets, req.headers, body, runNonces, undefined, process.env.CODELAB_REQUIRE_NONCE !== '0')) {
                     return reply(401, {ok: false, error: 'Unauthorized'});
                 }
+                const site = String(req.headers['x-codelab-site'] || '');
+                const refused = () => {
+                    const auth = authorize?.({type: 'batch', site, activeSiteSessions: siteOpen.get(site) || 0}) ?? {ok: true};
+                    if (!auth.ok) {
+                        metrics.count('refused_total', {type: 'weblab', reason: 'quota'});
+                        reply(auth.code || 403, {ok: false, error: auth.reason || 'quota'});
+                    }
+                    return !auth.ok;
+                };
+                if (refused()) {
+                    return;
+                }
                 if (!weblabAvailable()) {
                     return reply(503, {ok: false, error: 'Headless browser not configured'});
                 }
@@ -359,15 +371,22 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
                 } catch {
                     return reply(400, {ok: false, error: 'Bad request'});
                 }
-                const site = String(req.headers['x-codelab-site'] || '');
                 const gone = new AbortController();
                 res.on('close', () => gone.abort());
                 const release = await queue.acquire(site, gone.signal);
                 if (!release) {
-                    return gone.signal.aborted ? undefined : reply(503, {ok: false, error: 'Runner busy'});
+                    if (!gone.signal.aborted) {
+                        metrics.count('refused_total', {type: 'weblab', reason: 'busy'});
+                        reply(503, {ok: false, error: 'Runner busy'});
+                    }
+                    return;
                 }
-                onRun?.({type: 'batch', site});
                 try {
+                    // Others of the same site may have used up the quota while this one waited.
+                    if (refused()) {
+                        return;
+                    }
+                    onRun?.({type: 'batch', site});
                     const started = performance.now();
                     const result = await runWebLabProbes(request);
                     metrics.ran('weblab', 'web', {status: result.ok ? 'ok' : 'error'}, seconds(started));
