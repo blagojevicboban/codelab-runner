@@ -91,6 +91,9 @@ database of its own, prepared with that SQL (tables, data, procedures; an empty 
 connection string in the environment variable `CODELAB_DB`. The database is dropped at the end. An error in `sqlSetup`
 ends the run with `runtime` and `Setup: ERROR ...`.
 
+Step shows the objects of the libraries (`MySqlConnection`, `DataTable`) by their type only, the objects of the program with
+their contents. A watch such as `table.Rows.Count` reads the rest.
+
 ```csharp
 using System;
 using MySqlConnector;
