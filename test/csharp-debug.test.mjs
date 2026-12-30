@@ -18,7 +18,7 @@ import {randomUUID} from 'node:crypto';
 import {startServer} from '../server.js';
 import {sign} from '../lib/token.js';
 import {debuggerAvailable} from '../lib/sandbox.js';
-import {methodName} from '../lib/csvalues.js';
+import {isLibrary, methodName} from '../lib/csvalues.js';
 import {addCall} from '../lib/csmemory.js';
 
 const WebSocket = globalThis.WebSocket ?? WsClient;
@@ -95,6 +95,16 @@ test('method names of netcoredbg', () => {
     assert.equal(methodName('Program.Fact()'), 'Fact');
     assert.equal(methodName('Node..ctor()'), 'Node');
     assert.equal(methodName('Shapes.Circle.Area()'), 'Area');
+});
+
+test('C#: objects of the database libraries are known by their value', () => {
+    for (const value of ['{MySqlConnector.MySqlConnection}', '{System.Data.DataTable}', '{Microsoft.Extensions.Logging.Abstractions.NullLogger}']) {
+        assert.equal(isLibrary(value), true, value);
+    }
+    for (const value of ['{Node}', '{System.Data.DataRow[2]}', '{int[3]}', '{System.Collections.Generic.List<System.Data.DataRow>}',
+        '{MySqlConnectorX}', '"{System.Data.DataTable}"', '5']) {
+        assert.equal(isLibrary(value), false, value);
+    }
 });
 
 test('C#: every line of Main and of the method, with the variables and the call stack', {skip}, async() => {

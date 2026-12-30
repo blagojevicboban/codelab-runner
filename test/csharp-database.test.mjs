@@ -273,6 +273,47 @@ test('Step: the program stops at a line and sees its database', {skip: skipStep}
     assert.deepEqual([r.out, r.err, r.exit.status], ['2\nЖика\n', '', 'ok']);
 });
 
+test('Step: objects of the library by their type, the own ones with their contents, in CPU time for a longer program', {skip: skipStep}, async() => {
+    const code = `${program(`            var komanda = new MySqlCommand("SELECT ime FROM ucenik WHERE prosek > @p", c);
+            komanda.Parameters.AddWithValue("@p", 1);
+            var t = new DataTable();
+            new MySqlDataAdapter(komanda).Fill(t);
+            var redovi = t.Select();
+            var spisak = new Spisak { Veza = c };
+            for (int i = 0; i < 20; i++)
+            {
+                DataRow red = t.Rows[i % 2];
+                spisak.Imena.Add((string) red["ime"]);
+            }
+            Console.WriteLine(spisak.Imena.Count);`)}
+class Spisak
+{
+    public MySqlConnection Veza;
+    public System.Collections.Generic.List<string> Imena = new System.Collections.Generic.List<string>();
+}
+`;
+    const r = await session({code, debug: true, step: true, breakpoints: []}, (message, ws) => {
+        if (message.type === 'paused') {
+            ws.send('{"type":"next"}');
+        }
+    });
+    // It was stopped after about 25 lines before.
+    assert.deepEqual([r.out, r.err, r.exit.status], ['20\n', '', 'ok']);
+    assert.ok(r.pauses.length > 80, String(r.pauses.length));
+    const last = r.pauses.findLast((p) => p.vars.some((v) => v.name === 'red' && v.value !== 'null'));
+    const value = (name) => last.vars.find((v) => v.name === name).value;
+    assert.deepEqual(['c', 'komanda', 't', 'red'].map(value), ['{MySqlConnector.MySqlConnection}', '{MySqlConnector.MySqlCommand}',
+        '{System.Data.DataTable}', '{System.Data.DataRow}']);
+    assert.equal(value('redovi'), '{{System.Data.DataRow}, {System.Data.DataRow}}');
+    assert.match(value('spisak'), /Veza = \{MySqlConnector\.MySqlConnection\}/);
+    // The memory view has only the objects of the program.
+    const {refs, heap} = last.objects;
+    assert.deepEqual(['c', 'komanda', 't'].filter((name) => name in refs[0]), []);
+    assert.ok(refs[0].spisak.r && refs[0].redovi.r);
+    assert.deepEqual(Object.values(heap).map((o) => o.t).filter((t) => /^MySql|^Data(?!Row\[)|^Conn/.test(t)), []);
+    assert.deepEqual(heap[refs[0].spisak.r].items[0], [{v: 'Veza'}, {v: '{MySqlConnection}'}]);
+});
+
 test('the editor knows MySqlConnector and System.Data', {skip: skipEditor}, async() => {
     const analyzer = new Analyzer({dll: analyzerPath(), idleMs: 0, timeoutMs: 60000});
     try {

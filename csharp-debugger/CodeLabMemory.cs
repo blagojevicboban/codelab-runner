@@ -160,7 +160,8 @@ namespace CodeLabRunner
         static bool Library(Type type)
         {
             string space = type.Namespace ?? "";
-            return !type.IsArray && (space == "System" || space.StartsWith("System.") || space.StartsWith("Microsoft."));
+            return !type.IsArray && (space == "System" || space.StartsWith("System.") || space.StartsWith("Microsoft.")
+                || space == "MySqlConnector" || space.StartsWith("MySqlConnector."));
         }
 
         static bool Tuple(Type type) { return type.Namespace == "System" && (type.Name.StartsWith("ValueTuple`") || type.Name.StartsWith("Tuple`")); }
