@@ -37,9 +37,49 @@ Build: dotnet publish -c Release -o publish (the deploy adds -p:RestoreLockedMod
                       GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
   </ItemGroup>
 
+  <!-- ADO.NET for the C# programs of the readers (lib/csharpdb.js): MySqlConnector and what it needs. The analyzer does
+       not use them; they are here so that one publish with one lock file brings them to the server. -->
+  <ItemGroup>
+    <PackageReference Include="MySqlConnector" Version="2.4.0" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.2" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.2" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+    <PackageReference Include="System.Diagnostics.DiagnosticSource" Version="8.0.1" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="8.0.0" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+    <PackageReference Include="System.Memory" Version="4.5.5" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+    <PackageReference Include="System.Buffers" Version="4.5.1" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+    <PackageReference Include="System.Threading.Tasks.Extensions" Version="4.5.4" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+    <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.0.0" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+    <PackageReference Include="System.Numerics.Vectors" Version="4.5.0" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Run and grading, on Mono. -->
+    <AdoNetMono Include="$(PkgMySqlConnector)/lib/net471/MySqlConnector.dll" />
+    <AdoNetMono Include="$(PkgMicrosoft_Extensions_Logging_Abstractions)/lib/net462/*.dll" />
+    <AdoNetMono Include="$(PkgMicrosoft_Extensions_DependencyInjection_Abstractions)/lib/net462/*.dll" />
+    <AdoNetMono Include="$(PkgSystem_Diagnostics_DiagnosticSource)/lib/net462/*.dll" />
+    <AdoNetMono Include="$(PkgMicrosoft_Bcl_AsyncInterfaces)/lib/net462/*.dll" />
+    <AdoNetMono Include="$(PkgSystem_Memory)/lib/net461/*.dll" />
+    <AdoNetMono Include="$(PkgSystem_Buffers)/lib/net461/*.dll" />
+    <AdoNetMono Include="$(PkgSystem_Threading_Tasks_Extensions)/lib/net461/*.dll" />
+    <AdoNetMono Include="$(PkgSystem_Runtime_CompilerServices_Unsafe)/lib/net461/*.dll" />
+    <AdoNetMono Include="$(PkgSystem_Numerics_Vectors)/lib/net46/*.dll" />
+    <!-- Step, on .NET 8. -->
+    <AdoNetStep Include="$(PkgMySqlConnector)/lib/net8.0/MySqlConnector.dll" />
+    <AdoNetStep Include="$(PkgMicrosoft_Extensions_Logging_Abstractions)/lib/net8.0/*.dll" />
+    <AdoNetStep Include="$(PkgMicrosoft_Extensions_DependencyInjection_Abstractions)/lib/net8.0/*.dll" />
+    <None Include="@(AdoNetMono)" Link="adonet/net471/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="@(AdoNetStep)" Link="adonet/net8.0/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The editor checks programs with it too, with its documentation; the two others are named in its signatures. -->
+    <None Include="$(PkgMySqlConnector)/lib/net471/MySqlConnector.dll;$(PkgMySqlConnector)/lib/net471/MySqlConnector.xml"
+          Link="refs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(PkgMicrosoft_Extensions_Logging_Abstractions)/lib/net462/Microsoft.Extensions.Logging.Abstractions.dll;$(PkgSystem_Threading_Tasks_Extensions)/lib/net461/System.Threading.Tasks.Extensions.dll"
+          Link="refs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- The reference assemblies the programs are checked against, with their XML documentation (the tooltips). -->
   <ItemGroup>
-    <RefAssembly Include="mscorlib;System;System.Core;System.Xml;System.Xml.Linq;System.Data;System.Numerics" />
+    <RefAssembly Include="mscorlib;System;System.Core;System.Xml;System.Xml.Linq;System.Data;System.Transactions;System.Numerics" />
     <None Include="@(RefAssembly->'$(PkgMicrosoft_NETFramework_ReferenceAssemblies_net472)/build/.NETFramework/v4.7.2/%(Identity).dll')"
           Link="refs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="@(RefAssembly->'$(PkgMicrosoft_NETFramework_ReferenceAssemblies_net472)/build/.NETFramework/v4.7.2/%(Identity).xml')"

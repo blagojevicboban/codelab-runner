@@ -31,6 +31,7 @@ import {pathToFileURL} from 'node:url';
 import {WebSocketServer} from 'ws';
 import {LANGUAGES, debuggerAvailable, languageAvailable, languageVersions, npmPackages} from './lib/sandbox.js';
 import {mysqlConfigured} from './lib/mysql.js';
+import {csharpDatabaseAvailable} from './lib/csharpdb.js';
 import {Session} from './lib/session.js';
 import {NonceList, Secrets, TokenChecker} from './lib/token.js';
 import {BatchQueue} from './lib/queue.js';
@@ -208,10 +209,12 @@ export const startServer = ({port, host, secret, secrets, exit = () => process.e
             const sqltxn = languages.includes('mysql');
             // Practice accounts and steps of SQL (lib/sqlsteps.js).
             const sqlaccounts = sqltxn;
+            // C# programs with a database (sqlSetup, lib/csharpdb.js), runner 0.49.0.
+            const csharpdb = languages.includes('csharp') && csharpDatabaseAvailable();
             // NPM packages of JavaScript and TypeScript with their versions (vendor/npm), runner 0.33.0.
             const packages = languages.includes('javascript') ? npmPackages() : {};
             const weblab = weblabAvailable();
-            const features = {ok: true, languages, analysis, debug, sqltxn, sqlaccounts, packages, weblab, measure: true,
+            const features = {ok: true, languages, analysis, debug, sqltxn, sqlaccounts, csharpdb, packages, weblab, measure: true,
                 maxfiles: MAX_FILES, folders: MAX_FOLDERS, netlab: NETLAB_VERSION};
             res.end(JSON.stringify(signed ? {...features, version: VERSION, sessions: total,
                 runs: queue.running, queued: queue.queued,

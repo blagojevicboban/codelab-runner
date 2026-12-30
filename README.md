@@ -84,6 +84,36 @@ While a session or a graded run has a database, the runner looks every 2 s (`COD
 off) at the statements of its accounts, signed in as each of them, and ends the connection of a statement that has run a
 second longer than its limit. The run then has the status `time`; a session ends.
 
+## C# with a database (ADO.NET)
+
+Since 0.49.0, `POST /run` and `start` of a session take `sqlSetup` for `lang: "csharp"`: the program gets a MariaDB
+database of its own, prepared with that SQL (tables, data, procedures; an empty text gives an empty database), and its
+connection string in the environment variable `CODELAB_DB`. The database is dropped at the end. An error in `sqlSetup`
+ends the run with `runtime` and `Setup: ERROR ...`.
+
+```csharp
+using System;
+using MySqlConnector;
+
+using (var c = new MySqlConnection(Environment.GetEnvironmentVariable("CODELAB_DB")))
+{
+    c.Open();
+    Console.WriteLine(new MySqlCommand("SELECT COUNT(*) FROM ucenik", c).ExecuteScalar());
+}
+```
+
+The library is [MySqlConnector](https://mysqlconnector.net/) 2.4 (MIT licence), the same for Run and grading on Mono and
+for Step on .NET 8; the editor knows it too. A program that names `System.Data` or `MySqlConnector` is compiled with
+them, also without `sqlSetup` (`DataTable`, for example); other programs are compiled as before. The limits are those
+of SQL: 5 s for a statement, and four connections at once. The sandbox has no network: the program reaches MariaDB
+through its socket, and only while it has a database. The connection string has `SslMode=None`, since under Mono an
+ended TLS connection hides the messages of MariaDB (a wrong password, for example); a program that builds its own
+connection string should keep it.
+
+It needs the user of MariaDB from the section above, `sudo apt-get install libmono-system-data4.0-cil`, and the analyzer
+in `roslyn/` published (the next section): the same publish brings MySqlConnector into `roslyn/publish/adonet`.
+`GET /health` tells `csharpdb: true` when all of it is there.
+
 ## Language services: C# (Roslyn), Java, C and C++ (clangd)
 
 With the .NET 8 runtime on the server and the analyzer in `roslyn/` published, the runner also answers the C# editors
@@ -473,7 +503,7 @@ Each open session is one compiled program and one process (a JVM for Java, Mono 
 
 ## Messages (WebSocket, JSON)
 
-Client to server: `{type: "start", lang, code, stdin, args, debug, step, breakpoints, setup}`, `{type: "stdin", data}`,
+Client to server: `{type: "start", lang, code, stdin, args, debug, step, breakpoints, setup, sqlSetup}`, `{type: "stdin", data}`,
 `{type: "eof"}`, `{type: "stop"}`; with `debug: true` (C and C++): `{type: "breakpoints", lines}` at any time, and while
 paused `{type: "step"}` (into calls), `{type: "next"}` (over calls), `{type: "out"}` (out of the function),
 `{type: "continue"}` (to the next breakpoint or the end). With `step: false` the program stops only at breakpoints.
