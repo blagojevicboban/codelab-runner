@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {MAX_FILES, MAX_FILES_TOTAL, MAX_FILE_SIZE, MAX_IMAGE_SIZE, normalizeFiles, readChangedFiles, validFileName, writeInputFiles} from '../lib/files.js';
+import {MAX_BINARY_SIZE, MAX_FILES, MAX_FILES_TOTAL, MAX_FILE_SIZE, MAX_IMAGE_SIZE, isBinary, normalizeFiles, readChangedFiles, validFileName, writeInputFiles} from '../lib/files.js';
 
 test('validFileName accepts simple names and rejects paths and special characters', () => {
     assert.equal(validFileName('input.txt'), true);
@@ -136,6 +136,59 @@ test('readChangedFiles returns an SVG image as text, and whole in base64 when th
         assert.equal(cut.type, 'image/svg+xml');
         assert.equal(Buffer.from(cut.data, 'base64').toString('utf8'), big);
         assert.deepEqual(small, {name: 'small.svg', text: '<svg></svg>', size: 11});
+    } finally {
+        await rm(dir, {recursive: true, force: true});
+    }
+});
+
+test('normalizeFiles takes binary files in base64 or hexadecimal digits', () => {
+    const bytes = Buffer.from([0, 1, 254, 255]);
+    const want = {ok: true, files: [{name: 'a.bin', text: 'AAH+/w==', bytes}]};
+    assert.deepEqual(normalizeFiles([{name: 'a.bin', encoding: 'base64', data: 'AAH+\n/w=='}]), want);
+    assert.deepEqual(normalizeFiles([{name: 'a.bin', encoding: 'hex', data: '00 01\nFE ff'}]), want);
+    assert.equal(normalizeFiles([{name: 'a.bin', encoding: 'hex', data: ''}]).files[0].bytes.length, 0);
+    for (const file of [{encoding: 'hex', data: '0'}, {encoding: 'hex', data: 'zz'}, {encoding: 'base64', data: 'AAH'},
+        {encoding: 'base64', data: '!!!!'}, {encoding: 'utf16', data: 'AA=='}, {encoding: 'base64', text: 'AA=='},
+        {encoding: null, data: ''}]) {
+        assert.match(normalizeFiles([{name: 'a.bin', ...file}]).error, /Invalid/, JSON.stringify(file));
+    }
+    const full = Buffer.alloc(MAX_BINARY_SIZE, 255);
+    assert.equal(normalizeFiles([{name: 'a.bin', encoding: 'base64', data: full.toString('base64')}]).ok, true);
+    assert.equal(normalizeFiles([{name: 'a.bin', encoding: 'hex', data: full.toString('hex')}]).ok, true);
+    assert.match(normalizeFiles([{name: 'a.bin', encoding: 'hex', data: `${full.toString('hex')}00`}]).error, /too large/);
+});
+
+test('isBinary tells text from bytes', () => {
+    assert.equal(isBinary(Buffer.from('')), false);
+    assert.equal(isBinary(Buffer.from('ćirilica Ћ\t1\r\n\f\x1b[31m')), false);
+    assert.equal(isBinary(Buffer.from([5, 0, 0, 0])), true);
+    assert.equal(isBinary(Buffer.from([0xE8, 0x61])), true);
+    // A letter cut at the end of the part that was read.
+    assert.equal(isBinary(Buffer.from('ш').subarray(0, 1), true), false);
+    assert.equal(isBinary(Buffer.from('ш').subarray(0, 1)), true);
+});
+
+test('readChangedFiles returns binary files in base64 to a client that asks for them', async() => {
+    const dir = await mkdtemp(join(tmpdir(), 'codelab-files-binary-'));
+    try {
+        const given = await writeInputFiles(dir, normalizeFiles([
+            {name: 'same.bin', encoding: 'hex', data: 'ff00'}, {name: 'edited.bin', encoding: 'hex', data: 'ff00'},
+        ]).files);
+        const big = Buffer.alloc(MAX_BINARY_SIZE + 10, 200);
+        await writeFile(join(dir, 'edited.bin'), Buffer.from([255, 1]));
+        await writeFile(join(dir, 'big.x'), big);
+        await writeFile(join(dir, 'text.dat'), '12 13\n');
+        await writeFile(join(dir, 'text.txt'), 'abc');
+        const type = 'application/octet-stream';
+        assert.deepEqual(await readChangedFiles(dir, given, true), [
+            {name: 'big.x', text: '', size: big.length, type, data: big.subarray(0, MAX_BINARY_SIZE).toString('base64')},
+            {name: 'edited.bin', text: '', size: 2, type, data: '/wE='},
+            {name: 'text.dat', text: '12 13\n', size: 6, type, data: Buffer.from('12 13\n').toString('base64')},
+            {name: 'text.txt', text: 'abc', size: 3},
+        ]);
+        const old = await readChangedFiles(dir, given);
+        assert.deepEqual(old.map((f) => f.name), ['big.x', 'edited.bin', 'text.dat', 'text.txt']);
+        assert.ok(old.every((f) => f.type === undefined && f.data === undefined));
     } finally {
         await rm(dir, {recursive: true, force: true});
     }

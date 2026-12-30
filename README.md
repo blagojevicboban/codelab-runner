@@ -177,6 +177,13 @@ the images of the run together, has a `type` and no `data`. Show an SVG file onl
 plot in R without a device of its own becomes `Rplot001.png`, `Rplot002.png`... Plots in Octave need `gnuplot-nox` on
 the server (`print -dpng plot.png`), Python on the server needs `python3-matplotlib` (`plt.savefig('plot.png')`).
 
+Since 0.48.0, files can be binary. An input file `{name, encoding, data}` has no `text`: `encoding` is `base64` or `hex`
+(pairs of digits, spaces and new lines allowed) and `data` is up to 64 KB of bytes; an older runner refuses it. A client
+that sends `"binary": true` beside `files` (in `POST /run` and in `start`) gets a binary file after the run as an empty
+`text`, `type: "application/octet-stream"`, `size` in bytes and `data`, its first 64 KB in base64. A file is binary when
+it is not UTF-8 or has control characters such as NUL; a `.bin` or `.dat` file with a text inside has both `text` and
+`data`. Without `binary` the files come as before.
+
 Since 0.11.0, C and C++ runs accept whitelisted optional `compiler` (`gcc`, `msvc`, `clang`) and `std`
 (`c99`, `c11`, `c17`, `c23` for C; `c++11`, `c++14`, `c++17`, `c++20`, `c++23` for C++). In `msvc` mode, gcc/g++
 compiles with `lib/msvc/` headers (`codelab_msvc.h`, `conio.h`, `windows.h`) providing Visual Studio functions

@@ -43,14 +43,16 @@ const token = (extra = {}) => sign({u: 7, s: 'test', e: Math.floor(Date.now() / 
  * @param {boolean} [options.eof] send the end of the input after the lines
  * @param {boolean} [options.stop] stop the program after the first output
  * @param {string[]} [options.args] command line arguments of the program
+ * @param {boolean} [options.binary] ask for binary files
  * @returns {Promise<{out: string, err: string, messages: Object[], exit: Object|undefined}>}
  */
-const session = (lang, code, {lines = [], stdin = '', eof = false, stop = false, grant = {}, files, args} = {}) =>
+const session = (lang, code, {lines = [], stdin = '', eof = false, stop = false, grant = {}, files, args, binary} = {}) =>
     new Promise((resolve, reject) => {
     const ws = new WebSocket(`${base}?token=${token(grant)}`);
     const result = {out: '', err: '', files: [], messages: [], exit: undefined};
     const pending = [...lines];
-    ws.onopen = () => ws.send(JSON.stringify({type: 'start', lang, code, stdin, ...(files ? {files} : {}), ...(args ? {args} : {})}));
+    ws.onopen = () => ws.send(JSON.stringify({type: 'start', lang, code, stdin, ...(files ? {files} : {}), ...(args ? {args} : {}),
+        ...(binary ? {binary} : {})}));
     ws.onmessage = (event) => {
         const message = JSON.parse(event.data);
         result.messages.push(message.type);
@@ -253,6 +255,19 @@ test('interactive session: input files are readable and output files are returne
     assert.equal(r.exit.status, 'ok');
     assert.equal(r.out, '21\n');
     assert.deepEqual(r.files, [{name: 'res.txt', text: 'ok 42\n', size: 6}]);
+});
+
+test('interactive session: binary files, in and out', async() => {
+    const code = '#include <stdio.h>\nint main(void) {\n    int a[2];\n' +
+        '    FILE *f = fopen("data.bin", "rb");\n    fread(a, 4, 2, f);\n    fclose(f);\n    a[0] += a[1];\n' +
+        '    f = fopen("res.bin", "wb");\n    fwrite(a, 4, 1, f);\n    fclose(f);\n    return 0;\n}\n';
+    const files = [{name: 'data.bin', encoding: 'hex', data: '01000000 ff000000'}];
+    const r = await session('c', code, {files, binary: true});
+    assert.equal(r.exit.status, 'ok');
+    assert.deepEqual(r.files, [{name: 'res.bin', text: '', size: 4, type: 'application/octet-stream', data: 'AAEAAA=='}]);
+    // A client that does not ask gets the text, as before.
+    const old = await session('c', code, {files});
+    assert.deepEqual(Object.keys(old.files[0]), ['name', 'text', 'size']);
 });
 
 test('command line arguments of a session: C and Java', async() => {

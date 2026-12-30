@@ -380,6 +380,43 @@ test('input and output files in the working folder (C)', async() => {
     assert.equal(bad.data.status, 'error');
 });
 
+test('binary files: fread, fseek and fwrite (C), BinaryReader and BinaryWriter (C#)', async() => {
+    const type = 'application/octet-stream';
+    // Three records {int; float}: the program doubles the second one in place and writes the sum to another file.
+    const records = Buffer.alloc(24);
+    [[1, 1.5], [2, 2.5], [3, 3.5]].forEach(([n, x], i) => {
+        records.writeInt32LE(n, i * 8);
+        records.writeFloatLE(x, i * 8 + 4);
+    });
+    const code = '#include <stdio.h>\ntypedef struct { int n; float x; } R;\nint main(void) {\n' +
+        '    FILE *f = fopen("podaci.bin", "rb+");\n    R r; int sum = 0;\n' +
+        '    while (fread(&r, sizeof r, 1, f) == 1) sum += r.n;\n' +
+        '    fseek(f, sizeof r, SEEK_SET);\n    fread(&r, sizeof r, 1, f);\n    r.n *= 2; r.x *= 2;\n' +
+        '    fseek(f, sizeof r, SEEK_SET);\n    fwrite(&r, sizeof r, 1, f);\n    fclose(f);\n' +
+        '    f = fopen("zbir.out", "wb");\n    fwrite(&sum, sizeof sum, 1, f);\n    fclose(f);\n' +
+        '    printf("%d\\n", sum);\n    return 0;\n}\n';
+    const input = {name: 'podaci.bin', encoding: 'base64', data: records.toString('base64')};
+    const c = await post({lang: 'c', code, files: [input], binary: true});
+    assert.equal(c.data.status, 'ok', c.data.cmpinfo || c.data.stderr);
+    assert.equal(c.data.stdout, '6\n');
+    records.writeInt32LE(4, 8);
+    records.writeFloatLE(5, 12);
+    assert.deepEqual(c.data.files, [
+        {name: 'podaci.bin', text: '', size: 24, type, data: records.toString('base64')},
+        {name: 'zbir.out', text: '', size: 4, type, data: 'BgAAAA=='},
+    ]);
+    const cs = await post({lang: 'csharp', code: 'using System;\nusing System.IO;\nclass P { static void Main() {\n' +
+        'using (var r = new BinaryReader(File.Open("podaci.bin", FileMode.Open)))\n' +
+        'using (var w = new BinaryWriter(File.Open("kraj.bin", FileMode.Create))) {\n' +
+        'r.BaseStream.Seek(8, SeekOrigin.Begin); int n = r.ReadInt32(); float x = r.ReadSingle();\n' +
+        'Console.WriteLine(n + " " + x); w.Write(n); w.Write(2.5); } } }\n',
+    files: [{...input, encoding: 'hex', data: records.toString('hex')}], binary: true});
+    assert.equal(cs.data.status, 'ok', cs.data.cmpinfo || cs.data.stderr);
+    assert.equal(cs.data.stdout, '4 5\n');
+    assert.deepEqual(cs.data.files, [{name: 'kraj.bin', text: '', size: 12, type,
+        data: Buffer.from('040000000000000000000440', 'hex').toString('base64')}]);
+});
+
 test('MSVC mode: conio.h, windows.h, scanf_s with size, fopen_s, strcpy_s, __int64, system pause/cls', async() => {
     const code = [
         '#pragma warning(disable: 4996)',

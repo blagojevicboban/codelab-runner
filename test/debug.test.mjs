@@ -62,6 +62,8 @@ const debug = (lang, code, onPause, stdin = '', extra = {}) => new Promise((reso
             result.out += message.data;
         } else if (['exit', 'compile', 'error'].includes(message.type)) {
             result.exit = message;
+        } else if (message.type === 'files') {
+            result.files = message.files;
         }
     };
     ws.onclose = () => resolve(result);
@@ -357,4 +359,17 @@ test('hits: another breakpoint set while paused does not start the count again',
     const r = await debug('c', PASSES, (p, n) => (n === 0 ? [{type: 'breakpoints', lines: [...lines, 8]}, {type: 'continue'}]
         : [{type: 'continue'}]), '', {step: false, breakpoints: lines});
     assert.deepEqual(r.pauses.map((p) => p.line), [6, 6, 8]);
+});
+
+test('Step with a binary input file: the program reads the bytes and its file comes back as bytes', async() => {
+    const code = '#include <stdio.h>\nint main(void) {\n    int a = 0;\n    FILE *f = fopen("data.bin", "rb");\n' +
+        '    fread(&a, 4, 1, f);\n    fclose(f);\n    printf("%d\\n", a);\n    f = fopen("res.bin", "wb");\n' +
+        '    fwrite(&a, 4, 1, f);\n    fclose(f);\n    return 0;\n}\n';
+    const r = await debug('c', code, () => [{type: 'continue'}], '', {
+        files: [{name: 'data.bin', encoding: 'base64', data: '/wAAAA=='}], binary: true, step: false,
+        breakpoints: [7],
+    });
+    assert.equal(r.pauses.length, 1);
+    assert.equal(r.out, '255\n');
+    assert.deepEqual(r.files, [{name: 'res.bin', text: '', size: 4, type: 'application/octet-stream', data: '/wAAAA=='}]);
 });
