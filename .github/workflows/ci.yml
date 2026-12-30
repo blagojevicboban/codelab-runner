@@ -27,7 +27,7 @@ jobs:
       - name: Compilers, gdb, bubblewrap and MariaDB
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bubblewrap build-essential gdb openjdk-21-jdk-headless mono-mcs php-cli fp-compiler nodejs openjdk-21-source clangd \
+          sudo apt-get install -y --no-install-recommends bubblewrap build-essential gdb openjdk-21-jdk-headless mono-mcs libmono-system-data4.0-cil php-cli fp-compiler nodejs openjdk-21-source clangd \
             mariadb-server mariadb-client
           # Ubuntu 24.04 allows unprivileged user namespaces (bubblewrap) only with an AppArmor profile.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -52,6 +52,12 @@ jobs:
         run: |
           sudo npx --yes playwright-core@1.66.1 install-deps chromium-headless-shell
           bash deploy/chromium.sh
+      # MySqlConnector for the C# programs with a database, and the analyzer of the editor.
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: The C# analyzer and MySqlConnector
+        run: dotnet publish roslyn -c Release -o roslyn/publish -p:RestoreLockedMode=true
       - name: Tests
         env:
           CODELAB_MYSQL_PASSWORD: ci-password-of-the-runner
